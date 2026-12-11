@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" font-family="Segoe UI, Inter, system-ui, sans-serif">
+  <rect width="1120" height="460" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Left Half: 4-Layer System Architecture -->
+  <text x="32" y="38" font-size="15" font-weight="700" fill="#0F172A">Modular Monolith + Isolated Monitor Architecture</text>
+
+  <!-- Layer 1: Presentation -->
+  <rect x="32" y="54" width="540" height="76" rx="10" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.8"/>
+  <text x="48" y="75" font-size="12.5" font-weight="700" fill="#1D4ED8">1. FRONTEND LAYER (Next.js · React · TypeScript · Tailwind)</text>
+  <rect x="48" y="86" width="118" height="32" rx="6" fill="#EFF6FF"/><text x="107" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#1E3A8A">Dept Portal (RBAC)</text>
+  <rect x="176" y="86" width="128" height="32" rx="6" fill="#EFF6FF"/><text x="240" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#1E3A8A">Citizen / QR Verify</text>
+  <rect x="314" y="86" width="122" height="32" rx="6" fill="#EFF6FF"/><text x="375" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#1E3A8A">Public Dashboard</text>
+  <rect x="446" y="86" width="114" height="32" rx="6" fill="#ECFDF5"/><text x="503" y="106" text-anchor="middle" font-size="11" font-weight="600" fill="#065F46">Offline Verifier</text>
+
+  <!-- Layer 2: API & Services -->
+  <rect x="32" y="144" width="540" height="76" rx="10" fill="#FFFFFF" stroke="#6366F1" stroke-width="1.8"/>
+  <text x="48" y="165" font-size="12.5" font-weight="700" fill="#4338CA">2. APPLICATION &amp; API LAYER (FastAPI · Pydantic · JWT + RBAC)</text>
+  <rect x="48" y="176" width="122" height="32" rx="6" fill="#EEF2FF"/><text x="109" y="196" text-anchor="middle" font-size="11" font-weight="600" fill="#312E81">Issuance &amp; Maker-Chk</text>
+  <rect x="180" y="176" width="128" height="32" rx="6" fill="#EEF2FF"/><text x="244" y="196" text-anchor="middle" font-size="11" font-weight="600" fill="#312E81">Lifecycle (v1/v2/Rev)</text>
+  <rect x="318" y="176" width="118" height="32" rx="6" fill="#EEF2FF"/><text x="377" y="196" text-anchor="middle" font-size="11" font-weight="600" fill="#312E81">Public Log API</text>
+  <rect x="446" y="176" width="114" height="32" rx="6" fill="#FEF2F2"/><text x="503" y="196" text-anchor="middle" font-size="11" font-weight="600" fill="#991B1B">Attack Lab API</text>
+
+  <!-- Layer 3: Crypto Engine -->
+  <rect x="32" y="234" width="540" height="76" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1.8"/>
+  <text x="48" y="255" font-size="12.5" font-weight="700" fill="#047857">3. CRYPTOGRAPHIC TRANSPARENCY ENGINE (Pure Python Module)</text>
+  <rect x="48" y="266" width="116" height="32" rx="6" fill="#ECFDF5"/><text x="106" y="286" text-anchor="middle" font-size="11" font-weight="600" fill="#065F46">JCS Canonicalizer</text>
+  <rect x="174" y="266" width="122" height="32" rx="6" fill="#ECFDF5"/><text x="235" y="286" text-anchor="middle" font-size="11" font-weight="600" fill="#065F46">SHA-256 + Ed25519</text>
+  <rect x="306" y="266" width="128" height="32" rx="6" fill="#ECFDF5"/><text x="370" y="286" text-anchor="middle" font-size="11" font-weight="600" fill="#065F46">Merkle Proof Engine</text>
+  <rect x="444" y="266" width="116" height="32" rx="6" fill="#ECFDF5"/><text x="502" y="286" text-anchor="middle" font-size="11" font-weight="600" fill="#065F46">STH &amp; Key Lifecycle</text>
+
+  <!-- Layer 4: Storage + Isolated Monitor -->
+  <rect x="32" y="324" width="262" height="106" rx="10" fill="#FFFFFF" stroke="#475569" stroke-width="1.8"/>
+  <text x="48" y="346" font-size="12.5" font-weight="700" fill="#0F172A">4A. POSTGRESQL (2-Zone Split)</text>
+  <text x="48" y="368" font-size="11.5" fill="#334155">Private Vault: PII + JSONB + Salts</text>
+  <text x="48" y="388" font-size="11.5" fill="#059669">Public Log: Leaf Hashes, Merkle</text>
+  <text x="48" y="405" font-size="11.5" fill="#059669">Nodes (O(log N)), Signed STHs</text>
+
+  <rect x="310" y="324" width="262" height="106" rx="10" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8"/>
+  <text x="326" y="346" font-size="12.5" font-weight="700" fill="#991B1B">4B. INDEPENDENT MONITOR</text>
+  <text x="326" y="368" font-size="11.5" fill="#7F1D1D">Separate Process &amp; SQLite Store</text>
+  <text x="326" y="388" font-size="11.5" fill="#7F1D1D">Mirrors STHs; runs Inclusion +</text>
+  <text x="326" y="405" font-size="11.5" fill="#7F1D1D">Consistency + DB Re-hash Audits</text>
+
+  <!-- Right Half: RFC 6962 / 9162 Merkle Tree & Domain Separation -->
+  <rect x="602" y="28" width="490" height="402" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.8"/>
+  <text x="624" y="56" font-size="15" font-weight="700" fill="#0F172A">RFC 6962 / 9162 Merkle Tree &amp; Proof Structure</text>
+
+  <!-- Root -->
+  <rect x="752" y="76" width="190" height="42" rx="8" fill="#0F766E"/>
+  <text x="847" y="95" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">Signed Tree Head (Root)</text>
+  <text x="847" y="110" text-anchor="middle" font-size="10.5" fill="#CCFBF1">Ed25519(LogID || N || Root || TS)</text>
+
+  <!-- Edges Root -> Level 1 -->
+  <line x1="805" y1="118" x2="735" y2="152" stroke="#64748B" stroke-width="2"/>
+  <line x1="889" y1="118" x2="959" y2="152" stroke="#64748B" stroke-width="2"/>
+
+  <!-- Level 1 -->
+  <rect x="650" y="152" width="170" height="36" rx="7" fill="#ECFDF5" stroke="#10B981" stroke-width="1.5"/>
+  <text x="735" y="168" text-anchor="middle" font-size="11" font-weight="700" fill="#065F46">H01 = SHA256(0x01 || H0 || H1)</text>
+  <text x="735" y="182" text-anchor="middle" font-size="10" fill="#047857">Interior Node (0x01 prefix)</text>
+
+  <rect x="874" y="152" width="170" height="36" rx="7" fill="#FEF3C7" stroke="#D97706" stroke-width="2"/>
+  <text x="959" y="168" text-anchor="middle" font-size="11" font-weight="700" fill="#92400E">H23 (Proof Sibling)</text>
+  <text x="959" y="182" text-anchor="middle" font-size="10" fill="#B45309">Returned in Inclusion Proof</text>
+
+  <!-- Edges Level 1 -> Leaves -->
+  <line x1="705" y1="188" x2="670" y2="226" stroke="#64748B" stroke-width="1.8"/>
+  <line x1="765" y1="188" x2="795" y2="226" stroke="#64748B" stroke-width="1.8"/>
+  <line x1="930" y1="188" x2="905" y2="226" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <line x1="990" y1="188" x2="1015" y2="226" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4,3"/>
+
+  <!-- Leaves -->
+  <rect x="620" y="226" width="102" height="44" rx="7" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+  <text x="671" y="245" text-anchor="middle" font-size="11" font-weight="700" fill="#1E3A8A">Leaf 0 (Target)</text>
+  <text x="671" y="261" text-anchor="middle" font-size="9.5" fill="#1D4ED8">0x00 || env_0</text>
+
+  <rect x="742" y="226" width="102" height="44" rx="7" fill="#FEF3C7" stroke="#D97706" stroke-width="2"/>
+  <text x="793" y="245" text-anchor="middle" font-size="11" font-weight="700" fill="#92400E">Leaf 1 (Sibling)</text>
+  <text x="793" y="261" text-anchor="middle" font-size="9.5" fill="#B45309">Proof Hash #1</text>
+
+  <rect x="862" y="226" width="94" height="44" rx="7" fill="#F1F5F9" stroke="#94A3B8"/>
+  <text x="909" y="245" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">Leaf 2 (v2)</text>
+  <text x="909" y="261" text-anchor="middle" font-size="9.5" fill="#64748B">prev -&gt; Leaf 0</text>
+
+  <rect x="974" y="226" width="98" height="44" rx="7" fill="#F1F5F9" stroke="#94A3B8"/>
+  <text x="1023" y="245" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">Leaf 3 (Rev)</text>
+  <text x="1023" y="261" text-anchor="middle" font-size="9.5" fill="#64748B">0x00 || env_3</text>
+
+  <!-- Proof Box Details -->
+  <rect x="624" y="288" width="446" height="124" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="640" y="310" font-size="12.5" font-weight="700" fill="#0F172A">Why Domain Separation &amp; Dual Proofs Matter:</text>
+  <text x="640" y="331" font-size="11.5" fill="#334155">- 0x00 (leaf) vs 0x01 (interior) prevents second-preimage tree-forging.</text>
+  <text x="640" y="350" font-size="11.5" fill="#334155">- Inclusion Proof (Leaf 0 -&gt; Root): O(log2 N) = 17 hashes at 100k records.</text>
+  <text x="640" y="369" font-size="11.5" fill="#334155">- Consistency Proof (STH_M -&gt; STH_N): proves strict append-only growth.</text>
+  <text x="640" y="388" font-size="11.5" fill="#065F46" font-weight="600">- Target Benchmark: 100,000 records, single proof verification &lt; 2s (aim &lt; 5ms).</text>
+</svg>

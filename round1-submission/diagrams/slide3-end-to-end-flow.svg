@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 440" width="1120" height="440" font-family="Segoe UI, Inter, system-ui, sans-serif">
+  <rect width="1120" height="440" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Step 1: Dept Issuance -->
+  <rect x="24" y="34" width="194" height="176" rx="10" fill="#FFFFFF" stroke="#3B82F6" stroke-width="2"/>
+  <rect x="24" y="34" width="194" height="36" rx="10" fill="#EFF6FF"/>
+  <rect x="24" y="58" width="194" height="12" fill="#EFF6FF"/>
+  <text x="121" y="57" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A">1. Dept Issuance</text>
+  <text x="38" y="92" font-size="12" font-weight="600" fill="#0F172A">Multi-Dept Portal</text>
+  <text x="38" y="110" font-size="11.5" fill="#475569">Land, Municipal, RTI, Edu</text>
+  <text x="38" y="134" font-size="12" font-weight="600" fill="#0F172A">Maker-Checker RBAC</text>
+  <text x="38" y="152" font-size="11.5" fill="#475569">Deterministic JSON (JCS)</text>
+  <text x="38" y="176" font-size="12" font-weight="600" fill="#1D4ED8">Ed25519 Issuer Sig</text>
+  <text x="38" y="194" font-size="11.5" fill="#475569">Dept Key ID + Timestamp</text>
+
+  <path d="M 222 122 L 246 122" stroke="#64748B" stroke-width="2.2"/>
+  <polygon points="246,117 256,122 246,127" fill="#64748B"/>
+
+  <!-- Step 2: Privacy Commitment -->
+  <rect x="260" y="34" width="194" height="176" rx="10" fill="#FFFFFF" stroke="#6366F1" stroke-width="2"/>
+  <rect x="260" y="34" width="194" height="36" rx="10" fill="#EEF2FF"/>
+  <rect x="260" y="58" width="194" height="12" fill="#EEF2FF"/>
+  <text x="357" y="57" text-anchor="middle" font-size="13" font-weight="700" fill="#312E81">2. Privacy Blind-Commit</text>
+  <text x="274" y="92" font-size="12" font-weight="600" fill="#0F172A">256-bit Random Salt</text>
+  <text x="274" y="110" font-size="11.5" fill="#475569">Blocks dictionary attacks</text>
+  <text x="274" y="134" font-size="12" font-weight="600" fill="#0F172A">SHA-256 Digest</text>
+  <text x="274" y="152" font-size="11.5" fill="#475569">PII stays in Private Vault</text>
+  <text x="274" y="176" font-size="12" font-weight="600" fill="#4338CA">Public Envelope</text>
+  <text x="274" y="194" font-size="11.5" fill="#475569">Hash + Dept + v1/v2/Rev</text>
+
+  <path d="M 458 122 L 482 122" stroke="#64748B" stroke-width="2.2"/>
+  <polygon points="482,117 492,122 482,127" fill="#64748B"/>
+
+  <!-- Step 3: Append-Only Merkle Log -->
+  <rect x="496" y="34" width="204" height="176" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="2"/>
+  <rect x="496" y="34" width="204" height="36" rx="10" fill="#ECFDF5"/>
+  <rect x="496" y="58" width="204" height="12" fill="#ECFDF5"/>
+  <text x="598" y="57" text-anchor="middle" font-size="13" font-weight="700" fill="#065F46">3. Merkle Transparency Log</text>
+  <text x="510" y="92" font-size="12" font-weight="600" fill="#0F172A">RFC 6962 / 9162 Tree</text>
+  <text x="510" y="110" font-size="11.5" fill="#475569">Leaf: SHA256(0x00 || env)</text>
+  <text x="510" y="128" font-size="11.5" fill="#475569">Node: SHA256(0x01 || L || R)</text>
+  <text x="510" y="152" font-size="12" font-weight="600" fill="#065F46">O(log N) Proofs</text>
+  <text x="510" y="170" font-size="11.5" fill="#475569">17 hashes at 100k records</text>
+  <text x="510" y="194" font-size="11.5" font-weight="600" fill="#059669">Linked v1 -&gt; v2 -&gt; Revoked</text>
+
+  <path d="M 704 122 L 728 122" stroke="#64748B" stroke-width="2.2"/>
+  <polygon points="728,117 738,122 728,127" fill="#64748B"/>
+
+  <!-- Step 4: Signed Checkpoint -->
+  <rect x="742" y="34" width="174" height="176" rx="10" fill="#FFFFFF" stroke="#0D9488" stroke-width="2"/>
+  <rect x="742" y="34" width="174" height="36" rx="10" fill="#F0FDFA"/>
+  <rect x="742" y="58" width="174" height="12" fill="#F0FDFA"/>
+  <text x="829" y="57" text-anchor="middle" font-size="13" font-weight="700" fill="#115E59">4. Signed Checkpoint</text>
+  <text x="756" y="92" font-size="12" font-weight="600" fill="#0F172A">Signed Tree Head</text>
+  <text x="756" y="110" font-size="11.5" fill="#475569">Tree Size + Root Hash</text>
+  <text x="756" y="128" font-size="11.5" fill="#475569">+ Timestamp + Log Sig</text>
+  <text x="756" y="152" font-size="12" font-weight="600" fill="#0F766E">QR + .btlproof.json</text>
+  <text x="756" y="170" font-size="11.5" fill="#475569">Issued to citizen with</text>
+  <text x="756" y="186" font-size="11.5" fill="#475569">inclusion proof path</text>
+
+  <path d="M 920 122 L 944 122" stroke="#64748B" stroke-width="2.2"/>
+  <polygon points="944,117 954,122 944,127" fill="#64748B"/>
+
+  <!-- Step 5: Citizen Verification -->
+  <rect x="958" y="34" width="138" height="176" rx="10" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+  <rect x="958" y="34" width="138" height="36" rx="10" fill="#F0F9FF"/>
+  <rect x="958" y="58" width="138" height="12" fill="#F0F9FF"/>
+  <text x="1027" y="57" text-anchor="middle" font-size="13" font-weight="700" fill="#0C4A6E">5. Citizen Verify</text>
+  <text x="970" y="92" font-size="11.5" font-weight="600" fill="#0F172A">Online Mode</text>
+  <text x="970" y="109" font-size="11" fill="#475569">QR / Upload / ID</text>
+  <text x="970" y="125" font-size="11" fill="#475569">Status + v2 trail</text>
+  <text x="970" y="152" font-size="11.5" font-weight="600" fill="#0369A1">Offline Mode</text>
+  <text x="970" y="169" font-size="11" fill="#475569">Zero network calls</text>
+  <text x="970" y="185" font-size="11" fill="#475569">Against trusted STH</text>
+
+  <!-- Vertical Connectors down to Independent Monitor -->
+  <path d="M 598 210 L 598 258" stroke="#DC2626" stroke-width="2" stroke-dasharray="5,4"/>
+  <polygon points="593,254 598,264 603,254" fill="#DC2626"/>
+  <path d="M 829 210 L 829 258" stroke="#DC2626" stroke-width="2" stroke-dasharray="5,4"/>
+  <polygon points="824,254 829,264 834,254" fill="#DC2626"/>
+  <path d="M 121 210 L 121 334 L 248 334" stroke="#DC2626" stroke-width="2" stroke-dasharray="5,4" fill="none"/>
+  <polygon points="244,329 254,334 244,339" fill="#DC2626"/>
+  <text x="132" y="324" font-size="11" font-weight="600" fill="#991B1B">Re-hashes &amp; audits Dept DB</text>
+
+  <!-- Bottom Layer: Independent Security Monitor -->
+  <rect x="260" y="268" width="836" height="142" rx="12" fill="#FEF2F2" stroke="#DC2626" stroke-width="2"/>
+  <text x="282" y="296" font-size="15" font-weight="700" fill="#991B1B">INDEPENDENT SECURITY MONITOR (Separate Process + Isolated Checkpoint Store)</text>
+  <text x="282" y="317" font-size="12" fill="#7F1D1D">Never blindly trusts the department database. Persists witnessed checkpoints &amp; leaf hashes externally.</text>
+
+  <rect x="282" y="332" width="186" height="62" rx="8" fill="#FFFFFF" stroke="#FECACA"/>
+  <text x="294" y="352" font-size="12" font-weight="700" fill="#991B1B">Tamper &amp; Delete Audit</text>
+  <text x="294" y="369" font-size="11" fill="#475569">Detects DB field edits or</text>
+  <text x="294" y="384" font-size="11" fill="#475569">deleted rows vs leaf hashes</text>
+
+  <rect x="484" y="332" width="194" height="62" rx="8" fill="#FFFFFF" stroke="#FECACA"/>
+  <text x="496" y="352" font-size="12" font-weight="700" fill="#991B1B">Consistency &amp; Split-View</text>
+  <text x="496" y="369" font-size="11" fill="#475569">Verifies STH(M) is a strict</text>
+  <text x="496" y="384" font-size="11" fill="#475569">prefix of STH(N) (no forks)</text>
+
+  <rect x="694" y="332" width="190" height="62" rx="8" fill="#FFFFFF" stroke="#FECACA"/>
+  <text x="706" y="352" font-size="12" font-weight="700" fill="#991B1B">Key Lifecycle Watch</text>
+  <text x="706" y="369" font-size="11" fill="#475569">Flags post-revocation sigs</text>
+  <text x="706" y="384" font-size="11" fill="#475569">while preserving old proofs</text>
+
+  <rect x="900" y="332" width="176" height="62" rx="8" fill="#FFFFFF" stroke="#FECACA"/>
+  <text x="912" y="352" font-size="12" font-weight="700" fill="#991B1B">Cryptographic Alerts</text>
+  <text x="912" y="369" font-size="11" fill="#475569">Expected vs Observed hash</text>
+  <text x="912" y="384" font-size="11" fill="#475569">+ signed evidence export</text>
+</svg>

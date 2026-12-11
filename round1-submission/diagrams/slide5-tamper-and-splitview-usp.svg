@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 440" width="1120" height="440" font-family="Segoe UI, Inter, system-ui, sans-serif">
+  <rect width="1120" height="440" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Title -->
+  <text x="32" y="38" font-size="15.5" font-weight="700" fill="#0F172A">Core USP Demonstration: Insider Attack &amp; Split-View Detection</text>
+
+  <!-- Left Panel: Scenario 3 (Insider DB Tamper) -->
+  <rect x="32" y="56" width="516" height="356" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.8"/>
+  <rect x="32" y="56" width="516" height="42" rx="12" fill="#EFF6FF"/>
+  <rect x="32" y="84" width="516" height="14" fill="#EFF6FF"/>
+  <text x="52" y="82" font-size="13.5" font-weight="700" fill="#1E3A8A">A. Insider DB Modification / Deletion Detection</text>
+
+  <!-- Step 1 -->
+  <rect x="52" y="114" width="224" height="72" rx="8" fill="#ECFDF5" stroke="#34D399"/>
+  <text x="64" y="135" font-size="12" font-weight="700" fill="#065F46">T0: Record Logged (LAND-001 v1)</text>
+  <text x="64" y="153" font-size="11" fill="#047857">Land Area: "2.00 Acres"</text>
+  <text x="64" y="169" font-size="10.5" font-family="Consolas, monospace" fill="#065F46">Hash: 8f4a9c...19e2 (Leaf #42)</text>
+
+  <path d="M 280 150 L 302 150" stroke="#64748B" stroke-width="2"/>
+  <polygon points="300,145 310,150 300,155" fill="#64748B"/>
+
+  <!-- Step 2 -->
+  <rect x="314" y="114" width="214" height="72" rx="8" fill="#FEF2F2" stroke="#F87171"/>
+  <text x="326" y="135" font-size="12" font-weight="700" fill="#991B1B">T1: Insider SQL Attack</text>
+  <text x="326" y="153" font-size="11" fill="#B91C1C">DB Altered -&gt; "5.00 Acres"</text>
+  <text x="326" y="169" font-size="10.5" font-family="Consolas, monospace" fill="#991B1B">Current Hash: d31b04...7a11</text>
+
+  <!-- Step 3: Monitor Alert -->
+  <rect x="52" y="204" width="476" height="96" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="2"/>
+  <text x="68" y="226" font-size="13" font-weight="700" fill="#991B1B">T2: Independent Monitor Raises TAMPER ALERT</text>
+  <text x="68" y="246" font-size="11.5" fill="#7F1D1D">- Witnessed Leaf #42 (8f4a9c...) != Recomputed DB Hash (d31b04...)</text>
+  <text x="68" y="264" font-size="11.5" fill="#7F1D1D">- Deletion check: Witnessed Tree Size (N) &gt; Active DB Sequence</text>
+  <text x="68" y="282" font-size="11.5" fill="#7F1D1D">- Emits cryptographic evidence bundle; citizen QR fails immediately.</text>
+
+  <!-- Step 4: Linked Correction -->
+  <rect x="52" y="316" width="476" height="78" rx="8" fill="#F0FDF4" stroke="#22C55E"/>
+  <text x="68" y="338" font-size="12.5" font-weight="700" fill="#166534">Legitimate Correction Path (Never Overwrites v1)</text>
+  <text x="68" y="357" font-size="11.5" fill="#15803D">v1 (2 Acres, Leaf #42)  --[supersedes_leaf_hash]--&gt;  v2 (2.5 Acres, Leaf #89)</text>
+  <text x="68" y="375" font-size="11" fill="#166534">Scanning v1 QR warns: "Authentic at T0, SUPERSEDED by v2". Revocations append similarly.</text>
+
+  <!-- Right Panel: Scenario 7 (Split-View Attack Detection) -->
+  <rect x="572" y="56" width="516" height="356" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.8"/>
+  <rect x="572" y="56" width="516" height="42" rx="12" fill="#FEFCE8"/>
+  <rect x="572" y="84" width="516" height="14" fill="#FEFCE8"/>
+  <text x="592" y="82" font-size="13.5" font-weight="700" fill="#854D0E">B. Split-View (Equivocation) Attack Detection</text>
+
+  <!-- Rogue Log -->
+  <rect x="716" y="114" width="228" height="58" rx="8" fill="#FFF7ED" stroke="#F97316" stroke-width="1.8"/>
+  <text x="830" y="137" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9A3412">Compromised Log Operator</text>
+  <text x="830" y="156" text-anchor="middle" font-size="11" fill="#C2410C">Serves two diverging histories</text>
+
+  <!-- Branch Arrows -->
+  <path d="M 760 172 L 690 212" stroke="#EA580C" stroke-width="2"/>
+  <polygon points="687,207 683,216 693,215" fill="#EA580C"/>
+  <path d="M 900 172 L 970 212" stroke="#EA580C" stroke-width="2"/>
+  <polygon points="967,215 977,216 973,207" fill="#EA580C"/>
+
+  <!-- View A & View B -->
+  <rect x="594" y="218" width="218" height="72" rx="8" fill="#F8FAFC" stroke="#94A3B8"/>
+  <text x="703" y="239" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">Client A Checkpoint (STH_A)</text>
+  <text x="703" y="257" text-anchor="middle" font-size="11" fill="#475569">Size: 100 | Root: 0xAA31...</text>
+  <text x="703" y="274" text-anchor="middle" font-size="10.5" fill="#64748B">(Shows Owner = Citizen X)</text>
+
+  <rect x="848" y="218" width="218" height="72" rx="8" fill="#F8FAFC" stroke="#94A3B8"/>
+  <text x="957" y="239" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">Client B Checkpoint (STH_B)</text>
+  <text x="957" y="257" text-anchor="middle" font-size="11" fill="#475569">Size: 105 | Root: 0x99F0...</text>
+  <text x="957" y="274" text-anchor="middle" font-size="10.5" fill="#64748B">(Shows Owner = Insider Y)</text>
+
+  <!-- Convergence to Monitor -->
+  <path d="M 703 290 L 780 322" stroke="#DC2626" stroke-width="2"/>
+  <path d="M 957 290 L 880 322" stroke="#DC2626" stroke-width="2"/>
+
+  <rect x="594" y="322" width="472" height="72" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="2"/>
+  <text x="610" y="344" font-size="12.5" font-weight="700" fill="#991B1B">Monitor Requests ConsistencyProof(100, 105)</text>
+  <text x="610" y="363" font-size="11.5" fill="#7F1D1D">Proof FAILS -&gt; STH_A is NOT a prefix of STH_B! Signed STHs prove</text>
+  <text x="610" y="380" font-size="11.5" fill="#7F1D1D">non-repudiable equivocation by the log operator (critical security alert).</text>
+</svg>
