@@ -25,6 +25,14 @@ from .service import (
     propose_revocation,
     verify_bundle,
 )
+from .simulator import (
+    simulate_delete_leaf,
+    simulate_modify_record,
+    simulate_split_view_fork,
+)
+from monitor import MonitorStore, run_audit
+
+monitor_store = MonitorStore(os.getenv("BTL_MONITOR_DB", "monitor_isolated.db"))
 
 DATABASE_URL = os.getenv("BTL_DATABASE_URL", "sqlite:///./bharat_trust_log.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -129,3 +137,35 @@ def api_consistency_proof(first: int, second: int, db: Session = Depends(get_db)
 @app.post("/api/v1/verify/bundle", response_model=VerifyBundleResponse)
 def api_verify_bundle(req: VerifyBundleRequest, db: Session = Depends(get_db)):
     return verify_bundle(db, req.model_dump())
+
+
+@app.post("/api/v1/monitor/run")
+def api_monitor_run(db: Session = Depends(get_db)):
+    return run_audit(db, monitor_store)
+
+
+@app.get("/api/v1/monitor/status")
+def api_monitor_status():
+    latest = monitor_store.get_latest_audit_run()
+    return latest or {"status": "NO_RUNS_YET", "findings": []}
+
+
+@app.post("/api/v1/simulate/attack")
+def api_simulate_attack(
+    attack_type: str,
+    record_uid: Optional[str] = None,
+    field: Optional[str] = None,
+    new_value: Optional[str] = None,
+    leaf_index: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    try:
+        if attack_type == "MODIFY_RECORD":
+            return simulate_modify_record(db, record_uid or "", field or "", new_value)
+        if attack_type == "DELETE_LEAF":
+            return simulate_delete_leaf(db, leaf_index if leaf_index is not None else 0)
+        if attack_type == "SPLIT_VIEW_FORK":
+            return simulate_split_view_fork(db)
+        raise ValueError(f"Unknown attack_type: {attack_type}")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
