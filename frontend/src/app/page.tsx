@@ -121,39 +121,39 @@ export default function HomePage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl p-6 space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+    <main className="mx-auto w-full max-w-6xl px-4 py-4 sm:p-6 space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-4">
         <div className="flex items-center gap-3">
-          <ShieldCheck className="h-8 w-8 text-emerald-400" />
+          <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-400" />
           <div>
-            <h1 className="text-2xl font-bold text-white">Bharat Trust Log</h1>
-            <p className="text-sm text-slate-400">RFC 6962 / 9162 National Transparency Log · GW-4</p>
+            <h1 className="text-xl sm:text-2xl font-bold text-white">Bharat Trust Log</h1>
+            <p className="text-xs sm:text-sm text-slate-400">RFC 6962 / 9162 National Transparency Log · GW-4</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
           <button
             onClick={() => setTab("dept")}
-            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium ${
+            className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
               tab === "dept" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
             }`}
           >
-            <Building2 className="h-4 w-4" /> Department Portal
+            <Building2 className="h-4 w-4 shrink-0" /> Department Portal
           </button>
           <button
             onClick={() => setTab("citizen")}
-            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium ${
+            className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
               tab === "citizen" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
             }`}
           >
-            <UserCheck className="h-4 w-4" /> Citizen Verifier
+            <UserCheck className="h-4 w-4 shrink-0" /> Citizen Verifier
           </button>
           <button
             onClick={() => setTab("monitor")}
-            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium ${
+            className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
               tab === "monitor" ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-300"
             }`}
           >
-            <Terminal className="h-4 w-4" /> Monitor & Attack Lab
+            <Terminal className="h-4 w-4 shrink-0" /> Monitor & Attack Lab
           </button>
         </div>
       </header>
@@ -173,7 +173,7 @@ export default function HomePage() {
                 </option>
               ))}
             </select>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 value={citizenRef}
                 onChange={(e) => setCitizenRef(e.target.value)}
