@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ShieldCheck, FileCheck2, AlertTriangle, Building2, UserCheck, Terminal } from "lucide-react";
+import { ShieldCheck, FileCheck2, AlertTriangle, Building2, UserCheck, Terminal, Sun, Moon } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
@@ -41,6 +41,8 @@ const VERDICT_LABELS: Record<string, Record<string, string>> = {
 export default function HomePage() {
   const [tab, setTab] = useState<"dept" | "citizen" | "monitor">("dept");
   const [lang, setLang] = useState<"en" | "hi" | "mr">("en");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const isLight = theme === "light";
 
   // Dept state
   const [deptCode, setDeptCode] = useState("MH-REV");
@@ -121,42 +123,52 @@ export default function HomePage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-4 sm:p-6 space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
-          <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-400" />
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white">Bharat Trust Log</h1>
-            <p className="text-xs sm:text-sm text-slate-400">RFC 6962 / 9162 National Transparency Log · GW-4</p>
+    <div className={isLight ? "min-h-screen bg-slate-50 text-slate-900" : "min-h-screen bg-[#0b1120] text-slate-200"}>
+      <main className="mx-auto w-full max-w-6xl px-4 py-4 sm:p-6 space-y-6">
+        <header className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-4 ${isLight ? "border-slate-200" : "border-slate-800"}`}>
+          <div className="flex items-center gap-3">
+            <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-600" />
+            <div>
+              <h1 className={`text-xl sm:text-2xl font-bold ${isLight ? "text-slate-900" : "text-white"}`}>Bharat Trust Log</h1>
+              <p className={`text-xs sm:text-sm ${isLight ? "text-slate-500" : "text-slate-400"}`}>RFC 6962 / 9162 National Transparency Log · GW-4</p>
+            </div>
           </div>
-        </div>
-        <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
-          <button
-            onClick={() => setTab("dept")}
-            className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
-              tab === "dept" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            <Building2 className="h-4 w-4 shrink-0" /> Department Portal
-          </button>
-          <button
-            onClick={() => setTab("citizen")}
-            className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
-              tab === "citizen" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            <UserCheck className="h-4 w-4 shrink-0" /> Citizen Verifier
-          </button>
-          <button
-            onClick={() => setTab("monitor")}
-            className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
-              tab === "monitor" ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-300"
-            }`}
-          >
-            <Terminal className="h-4 w-4 shrink-0" /> Monitor & Attack Lab
-          </button>
-        </div>
-      </header>
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+            <button
+              onClick={() => setTheme(isLight ? "dark" : "light")}
+              className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium w-full sm:w-auto border ${
+                isLight ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-100" : "bg-slate-800 border-slate-700 text-slate-200"
+              }`}
+            >
+              {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+              {isLight ? "Dark" : "Light"}
+            </button>
+            <button
+              onClick={() => setTab("dept")}
+              className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
+                tab === "dept" ? "bg-emerald-600 text-white" : isLight ? "bg-white border border-slate-300 text-slate-700" : "bg-slate-800 text-slate-300"
+              }`}
+            >
+              <Building2 className="h-4 w-4 shrink-0" /> Department Portal
+            </button>
+            <button
+              onClick={() => setTab("citizen")}
+              className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
+                tab === "citizen" ? "bg-emerald-600 text-white" : isLight ? "bg-white border border-slate-300 text-slate-700" : "bg-slate-800 text-slate-300"
+              }`}
+            >
+              <UserCheck className="h-4 w-4 shrink-0" /> Citizen Verifier
+            </button>
+            <button
+              onClick={() => setTab("monitor")}
+              className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium w-full sm:w-auto ${
+                tab === "monitor" ? "bg-rose-600 text-white" : isLight ? "bg-white border border-slate-300 text-slate-700" : "bg-slate-800 text-slate-300"
+              }`}
+            >
+              <Terminal className="h-4 w-4 shrink-0" /> Monitor & Attack Lab
+            </button>
+          </div>
+        </header>
 
       {tab === "dept" && (
         <section className="grid gap-6 md:grid-cols-2">
@@ -307,5 +319,6 @@ export default function HomePage() {
         </section>
       )}
     </main>
+    </div>
   );
 }
