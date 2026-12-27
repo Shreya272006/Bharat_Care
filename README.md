@@ -6,10 +6,40 @@
 
 ---
 
-## Repository Layout
-- `round1-submission/` — Official Round 1 deck materials, 2x PNG & SVG diagrams, slide copy, Unstop copy-paste fields, judge Q&A, and template auto-fill script.
-- `docs/architecture/` — System architecture, cryptographic specification (`RFC 6962` / `RFC 9162`), PostgreSQL schema design, threat model, and 10-milestone roadmap.
-- *(Upcoming for Round 2)* `backend/` (FastAPI + PostgreSQL + Pure Python Crypto Engine + Independent Monitor), `frontend/` (Next.js + TypeScript + Tailwind), `offline-verifier/`, `benchmarks/` (`100,000`-record verification `< 2s`).
+## Quick Start (Local Prototype)
 
-## Core Differentiator
-> *"Even if an attacker controls a government department's conventional database, independently retained cryptographic evidence exposes unauthorized modifications, deletions, backdating, or split-view forks."*
+### 1. Backend (FastAPI + RFC 6962 Crypto Engine + Independent Monitor)
+```bash
+cd backend
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+API docs available at `http://127.0.0.1:8000/docs`.
+
+### 2. Frontend (Next.js + TypeScript + Tailwind)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:3000` for the **Department Portal**, **Citizen Verifier (EN/HI/MR)**, and **Monitor & Attack Lab**.
+
+### 3. Run Tests & 100,000-Record Benchmark
+```bash
+# Run all 8 crypto, API, and adversarial monitor tests
+python -m pytest backend/tests/ -v
+
+# Run 100,000-record RFC 6962 verification benchmark (< 2s target; ~0.102 ms)
+python benchmarks/benchmark_100k.py
+```
+
+---
+
+## Repository Layout
+- `backend/crypto/` — Pure Python RFC 8785 (JCS), SHA-256 (`0x00`/`0x01` domain separation), Ed25519 signing, and RFC 6962/9162 Merkle inclusion & consistency proofs.
+- `backend/app/` — FastAPI Maker-Checker issuance, `v1 -> v2 -> revoked` lifecycle, `.btlproof.json` export, and Insider Attack Simulator.
+- `backend/monitor/` — Independent Security Monitor with isolated SQLite checkpoint store.
+- `frontend/` — Next.js App Router UI (6 departments, multilingual Citizen Verifier, Monitor & Attack Lab).
+- `benchmarks/` — Reproducible `1k / 10k / 50k / 100k` verification benchmark (`0.102 ms` at `100,000` records).
+- `docs/architecture/` — System blueprint, 18-table PostgreSQL schema, and OpenAPI contracts.
+- `round1-submission/` — Official Round 1 deck, diagrams, and explainer video.
