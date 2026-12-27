@@ -122,6 +122,14 @@ export default function HomePage() {
     setMonitorResult(JSON.stringify(await res.json(), null, 2));
   }
 
+  const cardCls = isLight
+    ? "rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+    : "rounded-xl border border-slate-800 bg-slate-900/60 p-5";
+  const inputCls = isLight
+    ? "rounded-lg border border-slate-300 bg-slate-50 p-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+    : "rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none";
+  const headingCls = isLight ? "text-lg font-semibold text-slate-900" : "text-lg font-semibold text-white";
+
   return (
     <div className={isLight ? "min-h-screen bg-slate-50 text-slate-900" : "min-h-screen bg-[#0b1120] text-slate-200"}>
       <main className="mx-auto w-full max-w-6xl px-4 py-4 sm:p-6 space-y-6">
@@ -172,12 +180,12 @@ export default function HomePage() {
 
       {tab === "dept" && (
         <section className="grid gap-6 md:grid-cols-2">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-            <h2 className="text-lg font-semibold text-white">Issue Government Record (Maker-Checker)</h2>
+          <div className={`${cardCls} space-y-4`}>
+            <h2 className={headingCls}>Issue Government Record (Maker-Checker)</h2>
             <select
               value={deptCode}
               onChange={(e) => setDeptCode(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-sm"
+              className={`w-full ${inputCls}`}
             >
               {DEPARTMENTS.map((d) => (
                 <option key={d.code} value={d.code}>
@@ -190,32 +198,32 @@ export default function HomePage() {
                 value={citizenRef}
                 onChange={(e) => setCitizenRef(e.target.value)}
                 placeholder="Citizen Ref"
-                className="rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-sm"
+                className={inputCls}
               />
               <input
                 value={recordType}
                 onChange={(e) => setRecordType(e.target.value)}
                 placeholder="Record Type"
-                className="rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-sm"
+                className={inputCls}
               />
               <input
                 value={surveyNo}
                 onChange={(e) => setSurveyNo(e.target.value)}
                 placeholder="Survey No"
-                className="rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-sm"
+                className={inputCls}
               />
               <input
                 value={areaAcres}
                 onChange={(e) => setAreaAcres(e.target.value)}
                 placeholder="Area (Acres)"
-                className="rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-sm"
+                className={inputCls}
               />
             </div>
             <input
               value={ownerName}
               onChange={(e) => setOwnerName(e.target.value)}
               placeholder="Owner Name"
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-sm"
+              className={`w-full ${inputCls}`}
             />
             <button
               onClick={handleCreateAndApprove}
@@ -223,32 +231,34 @@ export default function HomePage() {
             >
               Create & Approve (Log to Merkle Tree)
             </button>
-            {deptStatus && <p className="text-xs text-emerald-400">{deptStatus}</p>}
+            {deptStatus && <p className="text-xs text-emerald-600 font-medium">{deptStatus}</p>}
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-            <h2 className="text-lg font-semibold text-white">Exported .btlproof.json Bundle</h2>
+          <div className={`${cardCls} space-y-3`}>
+            <h2 className={headingCls}>Exported .btlproof.json Bundle</h2>
             <textarea
               readOnly
               value={bundleJson}
               rows={13}
               placeholder="Issued proof bundle will appear here..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-emerald-300"
+              className={`w-full rounded-lg border p-3 font-mono text-xs ${
+                isLight ? "border-slate-300 bg-slate-50 text-slate-800" : "border-slate-700 bg-slate-950 text-emerald-300"
+              }`}
             />
           </div>
         </section>
       )}
 
       {tab === "citizen" && (
-        <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+        <section className={`space-y-4 ${cardCls}`}>
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <FileCheck2 className="h-5 w-5 text-emerald-400" /> Citizen Proof Verifier
+            <h2 className={`${headingCls} flex items-center gap-2`}>
+              <FileCheck2 className="h-5 w-5 text-emerald-600" /> Citizen Proof Verifier
             </h2>
             <select
               value={lang}
               onChange={(e) => setLang(e.target.value as "en" | "hi" | "mr")}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm"
+              className={inputCls}
             >
               <option value="en">English</option>
               <option value="hi">हिंदी (Hindi)</option>
@@ -260,7 +270,9 @@ export default function HomePage() {
             onChange={(e) => setVerifyInput(e.target.value)}
             rows={10}
             placeholder="Paste .btlproof.json bundle here..."
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs"
+            className={`w-full rounded-lg border p-3 font-mono text-xs ${
+              isLight ? "border-slate-300 bg-slate-50 text-slate-800" : "border-slate-700 bg-slate-950 text-slate-200"
+            }`}
           />
           <button
             onClick={handleVerify}
@@ -286,11 +298,11 @@ export default function HomePage() {
       )}
 
       {tab === "monitor" && (
-        <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-amber-400" /> Independent Monitor & Insider Attack Lab
+        <section className={`space-y-4 ${cardCls}`}>
+          <h2 className={`${headingCls} flex items-center gap-2`}>
+            <AlertTriangle className="h-5 w-5 text-amber-500" /> Independent Monitor & Insider Attack Lab
           </h2>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-3 text-white">
             <button onClick={handleRunMonitor} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold">
               Run Independent Audit
             </button>
@@ -313,7 +325,11 @@ export default function HomePage() {
               Simulate Leaf Deletion
             </button>
           </div>
-          <pre className="rounded-lg border border-slate-700 bg-slate-950 p-4 font-mono text-xs text-amber-300 overflow-x-auto">
+          <pre
+            className={`rounded-lg border p-4 font-mono text-xs overflow-x-auto ${
+              isLight ? "border-slate-300 bg-slate-50 text-slate-800" : "border-slate-700 bg-slate-950 text-amber-300"
+            }`}
+          >
             {monitorResult || "Click 'Run Independent Audit' to inspect the log."}
           </pre>
         </section>
