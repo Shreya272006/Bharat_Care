@@ -94,6 +94,97 @@ export default function HomePage() {
     setDeptStatus(`Issued ${d1.record_uid} (v1) & appended to RFC 6962 Merkle Log.`);
   }
 
+  function canonicalizeJson(obj: unknown): string {
+    if (obj === null || typeof obj !== "object") return JSON.stringify(obj);
+    if (Array.isArray(obj)) return "[" + obj.map(canonicalizeJson).join(",") + "]";
+    const keys = Object.keys(obj as Record<string, unknown>).sort();
+    return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalizeJson((obj as Record<string, unknown>)[k])).join(",") + "}";
+  }
+
+  function hexToBytes(hex: string): Uint8Array {
+    const out = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  }
+
+  function bytesToHex(bytes: Uint8Array): string {
+    return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function sha256(data: Uint8Array): Promise<Uint8Array> {
+    const buf = await window.crypto.subtle.digest("SHA-256", data.buffer as ArrayBuffer);
+    return new Uint8Array(buf);
+  }
+
+  async function handleVerifyOffline() {
+    try {
+      const b = JSON.parse(verifyInput);
+      const enc = new TextEncoder();
+      const canonBytes = enc.encode(canonicalizeJson(b.payload));
+      const saltBytes = hexToBytes(b.privacy_salt_hex);
+      const combined = new Uint8Array(canonBytes.length + saltBytes.length);
+      combined.set(canonBytes, 0);
+      combined.set(saltBytes, canonBytes.length);
+      const digestHex = bytesToHex(await sha256(combined));
+
+      const envelope = {
+        record_uid: b.record_uid,
+        version: b.version,
+        department_code: b.department_code,
+        record_type: b.record_type,
+        version_status: "ISSUED",
+        commitment_digest_hex: digestHex,
+        issuer_key_id: b.issuer_key_id,
+        issuer_signature_hex: b.issuer_signature_hex,
+      };
+      const envBytes = enc.encode(canonicalizeJson(envelope));
+      const leafInput = new Uint8Array(1 + envBytes.length);
+      leafInput[0] = 0x00;
+      leafInput.set(envBytes, 1);
+      let r = await sha256(leafInput);
+
+      let fn = b.leaf_index as number;
+      let sn = (b.tree_size as number) - 1;
+      for (const pHex of b.audit_path_hex as string[]) {
+        const p = hexToBytes(pHex);
+        const nodeInput = new Uint8Array(1 + 32 + 32);
+        nodeInput[0] = 0x01;
+        if ((fn & 1) === 1 || fn === sn) {
+          nodeInput.set(p, 1);
+          nodeInput.set(r, 33);
+          while (fn !== 0 && (fn & 1) === 0) {
+            fn >>= 1;
+            sn >>= 1;
+          }
+        } else {
+          nodeInput.set(r, 1);
+          nodeInput.set(p, 33);
+        }
+        r = await sha256(nodeInput);
+        fn >>= 1;
+        sn >>= 1;
+      }
+
+      const ok = sn === 0 && bytesToHex(r) === b.root_hash_hex;
+      setVerifyResult({
+        verdict: ok ? "VALID" : "TAMPERED",
+        message: ok
+          ? "Verified OFFLINE in browser via WebCrypto SHA-256 + RFC 6962 Merkle Inclusion Proof (zero network calls). Honest Scope: proves integrity & inclusion against this STH checkpoint; does not check post-checkpoint revocations."
+          : "Offline WebCrypto verification failed: payload or Merkle proof was altered.",
+        checks: { webcrypto_offline_merkle: ok },
+      });
+    } catch {
+      setVerifyResult({ verdict: "TAMPERED", message: "Invalid .btlproof.json bundle", checks: {} });
+    }
+  }
+
+  async function handleSeedDemo() {
+    setDeptStatus("Seeding 6 departments...");
+    const res = await fetch(`${API_BASE}/api/v1/demo/seed`, { method: "POST" });
+    const d = await res.json();
+    setDeptStatus(`Seeded 6 departments: ${d.seeded.join(", ")}`);
+  }
+
   async function handleVerify() {
     try {
       const parsed = JSON.parse(verifyInput);
@@ -305,12 +396,20 @@ export default function HomePage() {
               placeholder="Owner Name"
               className={`w-full ${inputCls}`}
             />
-            <button
-              onClick={handleCreateAndApprove}
-              className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
-            >
-              Create & Approve (Log to Merkle Tree)
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                onClick={handleCreateAndApprove}
+                className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+              >
+                Create & Approve (Log to Merkle Tree)
+              </button>
+              <button
+                onClick={handleSeedDemo}
+                className="w-full rounded-lg border border-emerald-600 py-2.5 text-sm font-semibold text-emerald-600 hover:bg-emerald-50"
+              >
+                Seed 6 Departments
+              </button>
+            </div>
             {draftInfo && (
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -383,9 +482,15 @@ export default function HomePage() {
           <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleVerify}
-              className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+              className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
             >
-              Verify Cryptographic Proof
+              Verify Online (API)
+            </button>
+            <button
+              onClick={handleVerifyOffline}
+              className="rounded-lg bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-700"
+            >
+              Verify Offline (Browser WebCrypto)
             </button>
             <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100">
               <Upload className="h-4 w-4" /> Upload .btlproof.json
