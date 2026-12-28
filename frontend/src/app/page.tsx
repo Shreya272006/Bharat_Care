@@ -38,13 +38,27 @@ const VERDICT_LABELS: Record<string, Record<string, string>> = {
   },
 };
 
+type Role = "MAKER" | "CHECKER" | "ADMIN" | "CITIZEN" | "AUDITOR";
+
+const ROLE_PROFILES: Record<Role, { label: string; user: string; defaultTab: "dept" | "citizen" | "monitor" | "log" }> = {
+  MAKER: { label: "Maker (Clerk)", user: "clerk.sharma@mh-rev.gov.in", defaultTab: "dept" },
+  CHECKER: { label: "Checker (Officer)", user: "officer.patil@mh-rev.gov.in", defaultTab: "dept" },
+  ADMIN: { label: "Dept Admin (Keys)", user: "admin@mh-rev.gov.in", defaultTab: "monitor" },
+  CITIZEN: { label: "Citizen (User)", user: "CIT-2026-001", defaultTab: "citizen" },
+  AUDITOR: { label: "Independent Auditor", user: "monitor@cag-audit.in", defaultTab: "log" },
+};
+
 export default function HomePage() {
+  const [role, setRole] = useState<Role>("MAKER");
   const [tab, setTab] = useState<"dept" | "citizen" | "monitor" | "log">("dept");
   const [lang, setLang] = useState<"en" | "hi" | "mr">("en");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const isLight = theme === "light";
   const [publicLeaves, setPublicLeaves] = useState<Array<{ leaf_index: number; record_uid: string; version: number; leaf_hash_hex: string }>>([]);
   const [latestSth, setLatestSth] = useState<{ tree_size: number; root_hash_hex: string; timestamp_iso: string } | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<Array<{ approval_id: string; record_uid: string; department_code: string; record_type: string; version: number; action_type: string; maker_id: string }>>([]);
+  const [issuerKeys, setIssuerKeys] = useState<Array<{ id: string; department_code: string; public_key_hex: string; status: string }>>([]);
+  const [federationAnchor, setFederationAnchor] = useState<string>("");
 
   // Dept state
   const [deptCode, setDeptCode] = useState("MH-REV");
@@ -274,15 +288,75 @@ export default function HomePage() {
   async function handleLoadPublicLog() {
     setTab("log");
     try {
-      const [leavesRes, sthRes] = await Promise.all([
+      const [leavesRes, sthRes, fedRes] = await Promise.all([
         fetch(`${API_BASE}/api/v1/log/leaves?limit=25`),
         fetch(`${API_BASE}/api/v1/log/checkpoint/latest`),
+        fetch(`${API_BASE}/api/v1/federation/anchor`),
       ]);
       if (leavesRes.ok) setPublicLeaves(await leavesRes.json());
       if (sthRes.ok) setLatestSth(await sthRes.json());
+      if (fedRes.ok) setFederationAnchor(JSON.stringify(await fedRes.json(), null, 2));
     } catch {
       // ignore if backend offline
     }
+  }
+
+  async function refreshPendingAndKeys() {
+    try {
+      const [pRes, kRes] = await Promise.all([
+        fetch(`${API_BASE}/api/v1/vault/approvals/pending`),
+        fetch(`${API_BASE}/api/v1/keys`),
+      ]);
+      if (pRes.ok) setPendingApprovals(await pRes.json());
+      if (kRes.ok) setIssuerKeys(await kRes.json());
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleSubmitDraftOnly() {
+    setDeptStatus("Submitting Maker draft to Checker queue...");
+    const res1 = await fetch(`${API_BASE}/api/v1/vault/records`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        department_code: deptCode,
+        citizen_ref: citizenRef,
+        record_type: recordType,
+        payload: { survey_no: surveyNo, area_acres: parseFloat(areaAcres), owner: ownerName },
+        maker_id: ROLE_PROFILES.MAKER.user,
+      }),
+    });
+    const d1 = await res1.json();
+    setDraftInfo({ record_uid: d1.record_uid, approval_id: d1.approval_id });
+    setDeptStatus(`Draft ${d1.record_uid} queued for Checker Officer approval.`);
+    await refreshPendingAndKeys();
+  }
+
+  async function handleCheckerApprove(approvalId: string, recordUid: string) {
+    await fetch(`${API_BASE}/api/v1/vault/approvals/${approvalId}/decide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ checker_id: ROLE_PROFILES.CHECKER.user, approve: true }),
+    });
+    const bRes = await fetch(`${API_BASE}/api/v1/vault/records/${recordUid}/bundle`);
+    if (bRes.ok) {
+      const formatted = JSON.stringify(await bRes.json(), null, 2);
+      setBundleJson(formatted);
+      setVerifyInput(formatted);
+    }
+    setDeptStatus(`Checker Officer approved ${recordUid} & committed to RFC 6962 Merkle Log.`);
+    await refreshPendingAndKeys();
+  }
+
+  async function handleRotateKey() {
+    await fetch(`${API_BASE}/api/v1/keys/rotate?department_code=${deptCode}`, { method: "POST" });
+    await refreshPendingAndKeys();
+  }
+
+  async function handleRevokeKey(keyId: string) {
+    await fetch(`${API_BASE}/api/v1/keys/${keyId}/revoke`, { method: "POST" });
+    await refreshPendingAndKeys();
   }
 
   const cardCls = isLight
@@ -301,10 +375,30 @@ export default function HomePage() {
             <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-600" />
             <div>
               <h1 className={`text-xl sm:text-2xl font-bold ${isLight ? "text-slate-900" : "text-white"}`}>Bharat Trust Log</h1>
-              <p className={`text-xs sm:text-sm ${isLight ? "text-slate-500" : "text-slate-400"}`}>RFC 6962 / 9162 National Transparency Log · GW-4</p>
+              <p className={`text-xs sm:text-sm ${isLight ? "text-slate-500" : "text-slate-400"}`}>
+                Active Profile: <span className="font-semibold text-emerald-600">{ROLE_PROFILES[role].label}</span> ({ROLE_PROFILES[role].user})
+              </p>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+            <select
+              value={role}
+              onChange={(e) => {
+                const nextRole = e.target.value as Role;
+                setRole(nextRole);
+                setTab(ROLE_PROFILES[nextRole].defaultTab);
+                refreshPendingAndKeys();
+              }}
+              className={`rounded-lg px-3 py-2 text-sm font-medium border ${
+                isLight ? "bg-white border-slate-300 text-slate-800" : "bg-slate-800 border-slate-700 text-white"
+              }`}
+            >
+              {(Object.keys(ROLE_PROFILES) as Role[]).map((r) => (
+                <option key={r} value={r}>
+                  Profile: {ROLE_PROFILES[r].label}
+                </option>
+              ))}
+            </select>
             <button
               onClick={() => setTheme(isLight ? "dark" : "light")}
               className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium w-full sm:w-auto border ${
@@ -396,20 +490,42 @@ export default function HomePage() {
               placeholder="Owner Name"
               className={`w-full ${inputCls}`}
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                onClick={handleSubmitDraftOnly}
+                className="w-full rounded-lg bg-slate-800 py-2.5 text-xs font-semibold text-white hover:bg-slate-700"
+              >
+                1. Maker: Submit Draft
+              </button>
               <button
                 onClick={handleCreateAndApprove}
-                className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+                className="w-full rounded-lg bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500"
               >
-                Create & Approve (Log to Merkle Tree)
+                Quick Issue & Approve
               </button>
               <button
                 onClick={handleSeedDemo}
-                className="w-full rounded-lg border border-emerald-600 py-2.5 text-sm font-semibold text-emerald-600 hover:bg-emerald-50"
+                className="w-full rounded-lg border border-emerald-600 py-2.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-50"
               >
                 Seed 6 Departments
               </button>
             </div>
+            {pendingApprovals.length > 0 && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs text-amber-950">
+                <p className="font-semibold">Pending Checker Officer Queue ({pendingApprovals.length}):</p>
+                {pendingApprovals.map((p) => (
+                  <div key={p.approval_id} className="flex items-center justify-between gap-2 border-t border-amber-200 pt-2">
+                    <span>{p.record_uid} (v{p.version} · {p.action_type}) by {p.maker_id}</span>
+                    <button
+                      onClick={() => handleCheckerApprove(p.approval_id, p.record_uid)}
+                      className="rounded bg-emerald-600 px-2.5 py-1 text-white font-semibold"
+                    >
+                      Approve & Sign
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {draftInfo && (
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -560,6 +676,29 @@ export default function HomePage() {
           >
             {monitorResult || "Click 'Run Independent Audit' to inspect the log."}
           </pre>
+          <div className="border-t border-slate-200 pt-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Department Admin: Ed25519 Key Lifecycle ({deptCode})</h3>
+              <div className="flex gap-2">
+                <button onClick={refreshPendingAndKeys} className="rounded border border-slate-300 px-3 py-1 text-xs">
+                  Refresh Keys
+                </button>
+                <button onClick={handleRotateKey} className="rounded bg-emerald-600 px-3 py-1 text-xs text-white font-semibold">
+                  Rotate Issuer Key
+                </button>
+              </div>
+            </div>
+            {issuerKeys.map((k) => (
+              <div key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 p-2 text-xs">
+                <span className="font-mono">{k.department_code} · {k.public_key_hex.slice(0, 16)}... · <strong>{k.status}</strong></span>
+                {k.status !== "REVOKED" && (
+                  <button onClick={() => handleRevokeKey(k.id)} className="rounded bg-rose-600 px-2.5 py-1 text-white">
+                    Revoke Compromised Key
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
@@ -578,6 +717,12 @@ export default function HomePage() {
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
             <strong>100,000-Record Benchmark:</strong> 17 Merkle hashes · <strong>0.102 ms</strong> verification (target &lt; 2,000 ms)
           </div>
+          {federationAnchor && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-950 space-y-1">
+              <p className="font-semibold">Cross-State Federation Anchor (MH-STATE-LOG ↔ KA-STATE-LOG):</p>
+              <pre className="overflow-x-auto font-mono text-[11px]">{federationAnchor}</pre>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
