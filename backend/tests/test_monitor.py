@@ -16,6 +16,12 @@ from app.models import Base  # noqa: E402
 def setup_module():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    from app import main as app_main
+    from monitor import MonitorStore
+    p = Path("test_monitor_isolated.db")
+    if p.exists():
+        p.unlink()
+    app_main.monitor_store = MonitorStore("test_monitor_isolated.db")
 
 
 def teardown_module():
