@@ -29,7 +29,10 @@ def teardown_module():
     for f in ("test_btl_monitor.db", "test_monitor_isolated.db"):
         p = Path(f)
         if p.exists():
-            p.unlink()
+            try:
+                p.unlink()
+            except PermissionError:
+                pass
 
 
 client = TestClient(app)
@@ -76,7 +79,16 @@ def test_monitor_detects_modify_delete_and_split_view():
     assert res2["status"] == "TAMPER_DETECTED"
     assert any(f["type"] == "SPLIT_VIEW_FORK" for f in res2["findings"])
 
-    # Attack 3: Delete leaf from public log
+    # Attack 3: Backdate record timestamp before issuer key existed
+    client.post(
+        "/api/v1/simulate/attack",
+        params={"attack_type": "BACKDATE_RECORD", "record_uid": uid},
+    )
+    res_backdate = client.post("/api/v1/monitor/run").json()
+    assert res_backdate["status"] == "TAMPER_DETECTED"
+    assert any(f["type"] == "BACKDATE_DETECTED" for f in res_backdate["findings"])
+
+    # Attack 4: Delete leaf from public log
     client.post("/api/v1/simulate/attack", params={"attack_type": "DELETE_LEAF", "leaf_index": 0})
     res3 = client.post("/api/v1/monitor/run").json()
     assert res3["status"] == "TAMPER_DETECTED"

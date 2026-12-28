@@ -94,7 +94,26 @@ def test_full_lifecycle_issue_amend_revoke_and_tamper():
     cons = client.get("/api/v1/log/proof/consistency?first=1&second=2")
     assert cons.status_code == 200
 
-    # 7. Revoke record -> v2 becomes REVOKED
+    # 7. Check full linked version history & audit logs
+    hist = client.get(f"/api/v1/vault/records/{uid}/history").json()
+    assert len(hist["versions"]) == 2
+    assert hist["versions"][0]["status"] == "SUPERSEDED"
+    assert hist["versions"][1]["status"] == "ISSUED"
+
+    logs = client.get("/api/v1/audit-logs").json()
+    assert len(logs) >= 4
+
+    # 8. Rotate key -> historical v2 bundle still verifies VALID
+    rot = client.post("/api/v1/keys/rotate?department_code=MH-REV")
+    assert rot.status_code == 200
+    assert client.post("/api/v1/verify/bundle", json=bundle_v2).json()["verdict"] == "VALID"
+
+    # 9. Revoke old key -> historical v2 issued BEFORE revocation still verifies VALID
+    old_key_id = bundle_v2["issuer_key_id"]
+    client.post(f"/api/v1/keys/{old_key_id}/revoke")
+    assert client.post("/api/v1/verify/bundle", json=bundle_v2).json()["verdict"] == "VALID"
+
+    # 10. Revoke record -> v2 becomes REVOKED
     rev = client.post(
         f"/api/v1/vault/records/{uid}/revoke",
         json={"maker_id": "maker@mh-rev.gov.in", "reason": "Duplicate entry"},
