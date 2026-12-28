@@ -1,5 +1,6 @@
 """Independent Security Monitor: detects DB tampering, deletions, and split-view forks."""
 
+from datetime import timezone
 import json
 from typing import Any, Dict, List
 from sqlalchemy.orm import Session
@@ -9,7 +10,7 @@ from crypto import (
     verify_consistency_proof,
     verify_sth,
 )
-from app.models import LogLeaf, LogOperatorKey, RecordVersion, SignedCheckpoint
+from app.models import IssuerKey, LogLeaf, LogOperatorKey, RecordVersion, SignedCheckpoint
 from app.service import compute_commitment_digest
 from .store import MonitorStore
 
@@ -86,7 +87,7 @@ def run_audit(db: Session, store: MonitorStore) -> Dict[str, Any]:
                 sth.log_id, sth.tree_size, sth.root_hash_hex, sth.operator_signature_hex
             )
 
-    # 3. Re-hash every issued RecordVersion in Department Vault to detect silent SQL edits
+    # 3. Re-hash every issued RecordVersion & check for backdating vs issuer_key.created_at
     versions = db.query(RecordVersion).filter(RecordVersion.leaf_index.isnot(None)).all()
     for v in versions:
         payload = json.loads(v.payload_json)
@@ -101,6 +102,22 @@ def run_audit(db: Session, store: MonitorStore) -> Dict[str, Any]:
                     "observed_digest": recomputed,
                 }
             )
+        if v.issuer_key_id and v.created_at:
+            ik = db.query(IssuerKey).filter_by(id=v.issuer_key_id).first()
+            if ik and ik.created_at:
+                v_dt = v.created_at.replace(tzinfo=timezone.utc) if v.created_at.tzinfo is None else v.created_at
+                k_dt = ik.created_at.replace(tzinfo=timezone.utc) if ik.created_at.tzinfo is None else ik.created_at
+                if v_dt < k_dt:
+                    findings.append(
+                        {
+                            "type": "BACKDATE_DETECTED",
+                            "record_id": v.record_id,
+                            "version": v.version,
+                            "record_created_at": v_dt.isoformat(),
+                            "issuer_key_created_at": k_dt.isoformat(),
+                            "detail": "Record timestamp predates the Ed25519 issuer key and Merkle checkpoint.",
+                        }
+                    )
 
     status = "TAMPER_DETECTED" if findings else "PASS"
     store.record_audit_run(status, tree.size, findings)

@@ -1,11 +1,13 @@
 """Controlled Insider Attack Simulator for Round 2 live demo."""
 
+from datetime import datetime, timezone
 import json
 from typing import Any, Dict
 from sqlalchemy.orm import Session
 
 from crypto import hash_leaf, sign_sth
-from .models import LogLeaf, LogOperatorKey, Record, RecordVersion, SignedCheckpoint
+from .models import IssuerKey, LogLeaf, LogOperatorKey, Record, RecordVersion, SignedCheckpoint
+from .service import log_audit
 
 
 def simulate_modify_record(db: Session, record_uid: str, field: str, new_value: Any) -> Dict[str, Any]:
@@ -56,3 +58,21 @@ def simulate_split_view_fork(db: Session) -> Dict[str, Any]:
     )
     db.commit()
     return {"attack": "SPLIT_VIEW_FORK", "tree_size": sth.tree_size, "forked_root_hex": fake_root.hex()}
+
+
+def simulate_backdate_record(db: Session, record_uid: str) -> Dict[str, Any]:
+    """Simulate an insider DBA backdating a record's created_at timestamp before the issuer key even existed."""
+    rec = db.query(Record).filter_by(record_uid=record_uid).first()
+    if not rec:
+        raise ValueError("Record not found")
+    ver = (
+        db.query(RecordVersion)
+        .filter_by(record_id=rec.id, version=rec.current_version)
+        .first()
+    )
+    old_ts = ver.created_at.isoformat() if ver.created_at else ""
+    backdated = datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    ver.created_at = backdated
+    log_audit(db, "insider_dba", "ATTACK_SIM", "BACKDATE_RECORD", record_uid, {"old_ts": old_ts, "new_ts": backdated.isoformat()})
+    db.commit()
+    return {"attack": "BACKDATE_RECORD", "record_uid": record_uid, "old_created_at": old_ts, "backdated_to": backdated.isoformat()}

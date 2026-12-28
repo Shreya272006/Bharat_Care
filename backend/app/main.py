@@ -1,13 +1,16 @@
 """FastAPI application for Bharat Trust Log."""
 
+from datetime import datetime, timezone
+import json
 import os
+from pathlib import Path
 from typing import Optional
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import ApprovalRequest, Base, IssuerKey, LogLeaf, LogOperatorKey, Record, RecordVersion, SignedCheckpoint
+from .models import ApprovalRequest, AuditEvent, Base, IssuerKey, LogLeaf, LogOperatorKey, Record, RecordVersion, SignedCheckpoint
 from .schemas import (
     AmendRecordRequest,
     ApprovalResponse,
@@ -23,12 +26,14 @@ from .service import (
     decide_approval,
     ensure_bootstrap_keys,
     export_bundle,
+    log_audit,
     propose_amendment,
     propose_revocation,
     verify_bundle,
 )
 from crypto import generate_ed25519_keypair
 from .simulator import (
+    simulate_backdate_record,
     simulate_delete_leaf,
     simulate_modify_record,
     simulate_split_view_fork,
@@ -176,6 +181,8 @@ def api_simulate_attack(
             return simulate_delete_leaf(db, leaf_index if leaf_index is not None else 0)
         if attack_type == "SPLIT_VIEW_FORK":
             return simulate_split_view_fork(db)
+        if attack_type == "BACKDATE_RECORD":
+            return simulate_backdate_record(db, record_uid or "")
         raise ValueError(f"Unknown attack_type: {attack_type}")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -223,6 +230,7 @@ def api_rotate_key(department_code: str = "MH-REV", db: Session = Depends(get_db
         status="ACTIVE",
     )
     db.add(new_k)
+    log_audit(db, f"admin@{department_code.lower()}.gov.in", "ADMIN", "ROTATE_ISSUER_KEY", department_code, {"new_key_id": new_k.id})
     db.commit()
     return {"id": new_k.id, "department_code": department_code, "status": "ACTIVE", "public_key_hex": new_k.public_key_hex}
 
@@ -233,8 +241,61 @@ def api_revoke_key(key_id: str, db: Session = Depends(get_db)):
     if not k:
         raise HTTPException(status_code=404, detail="Key not found")
     k.status = "REVOKED"
+    k.revoked_at = datetime.now(timezone.utc)
+    log_audit(db, f"admin@{k.department_code.lower()}.gov.in", "ADMIN", "REVOKE_ISSUER_KEY", k.id, {"department": k.department_code})
     db.commit()
-    return {"id": k.id, "status": "REVOKED"}
+    return {"id": k.id, "status": "REVOKED", "revoked_at": k.revoked_at.isoformat()}
+
+
+@app.get("/api/v1/vault/records/{record_uid}/history")
+def api_record_history(record_uid: str, db: Session = Depends(get_db)):
+    rec = db.query(Record).filter_by(record_uid=record_uid).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return {
+        "record_uid": rec.record_uid,
+        "department_code": rec.department_code,
+        "citizen_ref": rec.citizen_ref,
+        "record_type": rec.record_type,
+        "status": rec.status,
+        "versions": [
+            {
+                "version": v.version,
+                "status": v.status,
+                "leaf_index": v.leaf_index,
+                "canonical_digest_hex": v.canonical_digest_hex,
+                "issuer_key_id": v.issuer_key_id,
+                "revocation_reason": v.revocation_reason,
+                "created_at": v.created_at.isoformat() if v.created_at else None,
+            }
+            for v in rec.versions
+        ],
+    }
+
+
+@app.get("/api/v1/audit-logs")
+def api_audit_logs(limit: int = 30, db: Session = Depends(get_db)):
+    events = db.query(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": e.id,
+            "actor_id": e.actor_id,
+            "actor_role": e.actor_role,
+            "action": e.action,
+            "target_uid": e.target_uid,
+            "details": json.loads(e.details_json),
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+        }
+        for e in events
+    ]
+
+
+@app.get("/api/v1/benchmark/results")
+def api_benchmark_results():
+    bench_file = Path(__file__).resolve().parents[2] / "benchmarks" / "benchmark_results.json"
+    if bench_file.exists():
+        return json.loads(bench_file.read_text(encoding="utf-8"))
+    return []
 
 
 @app.get("/api/v1/vault/approvals/pending")

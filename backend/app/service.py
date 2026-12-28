@@ -21,6 +21,7 @@ from crypto import (
 )
 from .models import (
     ApprovalRequest,
+    AuditEvent,
     Department,
     IssuerKey,
     LogLeaf,
@@ -29,6 +30,18 @@ from .models import (
     RecordVersion,
     SignedCheckpoint,
 )
+
+
+def log_audit(db: Session, actor_id: str, actor_role: str, action: str, target_uid: str, details: Dict[str, Any]) -> None:
+    db.add(
+        AuditEvent(
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action=action,
+            target_uid=target_uid,
+            details_json=json.dumps(details, ensure_ascii=False),
+        )
+    )
 
 LOG_ID = "btl-incursion-2027"
 
@@ -149,6 +162,7 @@ def create_draft_record(
         status="PENDING",
     )
     db.add(req)
+    log_audit(db, maker_id, "MAKER", "CREATE_DRAFT", record_uid, {"department": department_code, "record_type": record_type, "version": 1})
     db.commit()
     db.refresh(rec)
     db.refresh(ver)
@@ -192,6 +206,7 @@ def propose_amendment(
         notes=notes,
     )
     db.add(req)
+    log_audit(db, maker_id, "MAKER", "PROPOSE_AMEND", record_uid, {"version": new_version, "notes": notes})
     db.commit()
     return rec, ver, req
 
@@ -231,6 +246,7 @@ def propose_revocation(
         notes=reason,
     )
     db.add(req)
+    log_audit(db, maker_id, "MAKER", "PROPOSE_REVOKE", record_uid, {"version": new_version, "reason": reason})
     db.commit()
     return rec, ver, req
 
@@ -272,6 +288,7 @@ def decide_approval(
 
     req.status = "APPROVED"
     issuer_key, op_key = ensure_bootstrap_keys(db, rec.department_code)
+    ver.created_at = datetime.now(timezone.utc)
 
     # Mark previous versions as SUPERSEDED
     for prev in rec.versions:
@@ -328,6 +345,7 @@ def decide_approval(
             operator_signature_hex=sth_sig.hex(),
         )
     )
+    log_audit(db, checker_id, "CHECKER", f"APPROVE_{req.action_type}", rec.record_uid, {"version": ver.version, "leaf_index": leaf_index, "tree_size": tree.size})
     db.commit()
 
     return {
@@ -354,6 +372,8 @@ def export_bundle(db: Session, record_uid: str, version: Optional[int] = None) -
     tree = _load_merkle_tree(db)
     sth = db.query(SignedCheckpoint).order_by(SignedCheckpoint.tree_size.desc()).first()
     proof = tree.inclusion_proof(ver.leaf_index, sth.tree_size)
+    issuer_key = db.query(IssuerKey).filter_by(id=ver.issuer_key_id).first()
+    op_key = db.query(LogOperatorKey).filter_by(id=sth.operator_key_id).first()
 
     return {
         "record_uid": rec.record_uid,
@@ -363,7 +383,9 @@ def export_bundle(db: Session, record_uid: str, version: Optional[int] = None) -
         "payload": json.loads(ver.payload_json),
         "privacy_salt_hex": ver.privacy_salt_hex,
         "issuer_key_id": ver.issuer_key_id,
+        "issuer_public_key_hex": issuer_key.public_key_hex if issuer_key else "",
         "issuer_signature_hex": ver.issuer_signature_hex,
+        "issued_at_iso": ver.created_at.isoformat() if ver.created_at else _now_iso(),
         "leaf_index": ver.leaf_index,
         "tree_size": sth.tree_size,
         "root_hash_hex": sth.root_hash_hex,
@@ -374,6 +396,7 @@ def export_bundle(db: Session, record_uid: str, version: Optional[int] = None) -
             "root_hash_hex": sth.root_hash_hex,
             "timestamp_iso": sth.timestamp_iso,
             "operator_key_id": sth.operator_key_id,
+            "operator_public_key_hex": op_key.public_key_hex if op_key else "",
             "operator_signature_hex": sth.operator_signature_hex,
         },
     }
@@ -406,9 +429,14 @@ def verify_bundle(db: Session, bundle: Dict[str, Any]) -> Dict[str, Any]:
         )
     )
 
-    # Reconstruct leaf hash from envelope
     rec = db.query(Record).filter_by(record_uid=bundle["record_uid"]).first()
-    ver_status = "REVOKED" if (rec and rec.status == "REVOKED") else "ISSUED"
+    ver = (
+        db.query(RecordVersion)
+        .filter_by(record_id=rec.id, version=bundle["version"])
+        .first()
+        if rec
+        else None
+    )
     envelope = build_public_envelope(
         record_uid=bundle["record_uid"],
         version=bundle["version"],
@@ -428,25 +456,49 @@ def verify_bundle(db: Session, bundle: Dict[str, Any]) -> Dict[str, Any]:
         bytes.fromhex(bundle["root_hash_hex"]),
     )
 
+    # Check key lifecycle: ROTATED keys remain valid for past records; REVOKED keys fail post-revocation forgeries
+    key_trusted = False
+    post_revocation_forgery = False
+    if issuer_key:
+        if issuer_key.status in ("ACTIVE", "ROTATED"):
+            key_trusted = True
+        elif issuer_key.status == "REVOKED":
+            if issuer_key.revoked_at and ver and ver.created_at:
+                ver_dt = ver.created_at.replace(tzinfo=timezone.utc) if ver.created_at.tzinfo is None else ver.created_at
+                rev_dt = issuer_key.revoked_at.replace(tzinfo=timezone.utc) if issuer_key.revoked_at.tzinfo is None else issuer_key.revoked_at
+                if ver_dt <= rev_dt:
+                    key_trusted = True  # Legitimate historical record signed before key compromise
+                else:
+                    post_revocation_forgery = True
+            else:
+                post_revocation_forgery = True
+
     checks = {
         "issuer_signature": sig_ok,
         "sth_signature": sth_ok,
         "merkle_inclusion": inclusion_ok,
-        "key_active": bool(issuer_key and issuer_key.status == "ACTIVE"),
+        "key_active": bool(issuer_key and issuer_key.status in ("ACTIVE", "ROTATED")),
+        "key_historical_valid": key_trusted,
     }
 
     if not (sig_ok and sth_ok and inclusion_ok):
         verdict = "TAMPERED"
         msg = "Cryptographic verification failed: record or proof was altered."
-    elif issuer_key and issuer_key.status == "REVOKED":
+    elif post_revocation_forgery:
         verdict = "KEY_REVOKED"
-        msg = "Issuer key has been revoked."
+        msg = "Post-revocation forgery detected: signed by a revoked issuer key."
     elif rec and rec.status == "REVOKED":
         verdict = "REVOKED"
         msg = f"Record {bundle['record_uid']} has been revoked."
     elif rec and bundle["version"] < rec.current_version:
         verdict = "SUPERSEDED"
         msg = f"Version {bundle['version']} is superseded by v{rec.current_version}."
+    elif issuer_key and issuer_key.status == "REVOKED":
+        verdict = "VALID"
+        msg = "Verified (Historical): issued before issuer key was revoked; signature & Merkle inclusion valid."
+    elif issuer_key and issuer_key.status == "ROTATED":
+        verdict = "VALID"
+        msg = "Verified (Rotated Key): issued under a rotated key; historical validity preserved."
     else:
         verdict = "VALID"
         msg = "Record verified against RFC 6962 Transparency Log."
