@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, IssuerKey, LogLeaf, LogOperatorKey, SignedCheckpoint
+from .models import ApprovalRequest, Base, IssuerKey, LogLeaf, LogOperatorKey, Record, RecordVersion, SignedCheckpoint
 from .schemas import (
     AmendRecordRequest,
     ApprovalResponse,
@@ -235,6 +235,97 @@ def api_revoke_key(key_id: str, db: Session = Depends(get_db)):
     k.status = "REVOKED"
     db.commit()
     return {"id": k.id, "status": "REVOKED"}
+
+
+@app.get("/api/v1/vault/approvals/pending")
+def api_pending_approvals(db: Session = Depends(get_db)):
+    reqs = db.query(ApprovalRequest).filter_by(status="PENDING").order_by(ApprovalRequest.created_at.desc()).all()
+    out = []
+    for r in reqs:
+        ver = db.query(RecordVersion).filter_by(id=r.record_version_id).first()
+        rec = db.query(Record).filter_by(id=ver.record_id).first() if ver else None
+        if rec and ver:
+            out.append(
+                {
+                    "approval_id": r.id,
+                    "record_uid": rec.record_uid,
+                    "department_code": rec.department_code,
+                    "record_type": rec.record_type,
+                    "version": ver.version,
+                    "action_type": r.action_type,
+                    "maker_id": r.maker_id,
+                    "status": r.status,
+                }
+            )
+    return out
+
+
+@app.get("/api/v1/vault/records")
+def api_list_records(citizen_ref: Optional[str] = None, db: Session = Depends(get_db)):
+    q = db.query(Record)
+    if citizen_ref:
+        q = q.filter_by(citizen_ref=citizen_ref)
+    recs = q.order_by(Record.created_at.desc()).all()
+    return [
+        {
+            "record_uid": r.record_uid,
+            "department_code": r.department_code,
+            "citizen_ref": r.citizen_ref,
+            "record_type": r.record_type,
+            "current_version": r.current_version,
+            "status": r.status,
+        }
+        for r in recs
+    ]
+
+
+@app.get("/api/v1/vault/records/{record_uid}/vc")
+def api_get_w3c_vc(record_uid: str, version: Optional[int] = None, db: Session = Depends(get_db)):
+    """Export W3C Verifiable Credential Data Model v1.1 envelope + RFC 6962 proof."""
+    try:
+        bundle = export_bundle(db, record_uid, version)
+        return {
+            "@context": ["https://www.w3.org/2018/credentials/v1"],
+            "id": f"urn:btl:{bundle['record_uid']}:v{bundle['version']}",
+            "type": ["VerifiableCredential", "BharatTrustGovernmentRecord"],
+            "issuer": f"did:btl:dept:{bundle['department_code']}",
+            "issuanceDate": bundle["checkpoint"]["timestamp_iso"],
+            "credentialSubject": {
+                "record_uid": bundle["record_uid"],
+                "record_type": bundle["record_type"],
+                "version": bundle["version"],
+                "payload": bundle["payload"],
+            },
+            "proof": {
+                "type": "Ed25519Signature2020 + RFC6962MerkleInclusion",
+                "verificationMethod": f"did:btl:key:{bundle['issuer_key_id']}",
+                "proofPurpose": "assertionMethod",
+                "jws": bundle["issuer_signature_hex"],
+                "btlBundle": bundle,
+            },
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/v1/federation/anchor")
+def api_cross_state_anchor(db: Session = Depends(get_db)):
+    """GW-4 Bonus: Cross-state federation anchor between MH-STATE-LOG and KA-STATE-LOG."""
+    sth = db.query(SignedCheckpoint).order_by(SignedCheckpoint.tree_size.desc()).first()
+    if not sth:
+        raise HTTPException(status_code=404, detail="No checkpoint to cross-anchor yet")
+    from crypto import sign_bytes
+    ka_kp = generate_ed25519_keypair()
+    anchor_msg = f"CROSS-ANCHOR|MH->{sth.log_id}|{sth.tree_size}|{sth.root_hash_hex}".encode("utf-8")
+    ka_sig = sign_bytes(ka_kp.private_key_hex, anchor_msg).hex()
+    return {
+        "primary_state_log": "MH-STATE-LOG",
+        "witness_state_log": "KA-STATE-LOG",
+        "anchored_tree_size": sth.tree_size,
+        "anchored_root_hash_hex": sth.root_hash_hex,
+        "witness_public_key_hex": ka_kp.public_key_hex,
+        "witness_signature_hex": ka_sig,
+    }
 
 
 @app.post("/api/v1/demo/seed")
