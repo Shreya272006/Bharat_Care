@@ -40,7 +40,7 @@ def simulate_delete_leaf(db: Session, leaf_index: int) -> Dict[str, Any]:
 
 def simulate_split_view_fork(db: Session) -> Dict[str, Any]:
     """Simulate a compromised log operator serving a diverging STH at the same tree_size."""
-    sth = db.query(SignedCheckpoint).order_by(SignedCheckpoint.id.desc()).first()
+    sth = db.query(SignedCheckpoint).order_by(SignedCheckpoint.created_at.desc()).first()
     if not sth:
         raise ValueError("No checkpoint to fork")
     op_key = db.query(LogOperatorKey).filter_by(id=sth.operator_key_id).first()

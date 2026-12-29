@@ -21,7 +21,7 @@ def run_audit(db: Session, store: MonitorStore) -> Dict[str, Any]:
 
     leaves = db.query(LogLeaf).order_by(LogLeaf.leaf_index.asc()).all()
     tree = MerkleTree([bytes.fromhex(l.leaf_hash_hex) for l in leaves])
-    sth = db.query(SignedCheckpoint).order_by(SignedCheckpoint.id.desc()).first()
+    sth = db.query(SignedCheckpoint).order_by(SignedCheckpoint.created_at.desc()).first()
 
     # 1. Verify STH signature & root hash match
     if sth:

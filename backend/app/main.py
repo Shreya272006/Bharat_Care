@@ -267,6 +267,7 @@ def api_record_history(record_uid: str, db: Session = Depends(get_db)):
                 "version": v.version,
                 "status": v.status,
                 "leaf_index": v.leaf_index,
+                "payload": json.loads(v.payload_json),
                 "canonical_digest_hex": v.canonical_digest_hex,
                 "issuer_key_id": v.issuer_key_id,
                 "revocation_reason": v.revocation_reason,
