@@ -1,13 +1,17 @@
 """FastAPI application for Bharat Trust Log."""
 
+from datetime import datetime, timezone
+import json
 import os
+from pathlib import Path
+import time
 from typing import Optional
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, IssuerKey, LogLeaf, LogOperatorKey, SignedCheckpoint
+from .models import ApprovalRequest, AuditEvent, Base, IssuerKey, LogLeaf, LogOperatorKey, Record, RecordVersion, SignedCheckpoint
 from .schemas import (
     AmendRecordRequest,
     ApprovalResponse,
@@ -23,13 +27,16 @@ from .service import (
     decide_approval,
     ensure_bootstrap_keys,
     export_bundle,
+    log_audit,
     propose_amendment,
     propose_revocation,
     verify_bundle,
 )
-from crypto import generate_ed25519_keypair
+from crypto import MerkleTree, generate_ed25519_keypair, hash_leaf, verify_inclusion_proof
 from .simulator import (
+    simulate_backdate_record,
     simulate_delete_leaf,
+    simulate_forged_post_revocation,
     simulate_modify_record,
     simulate_split_view_fork,
 )
@@ -176,6 +183,10 @@ def api_simulate_attack(
             return simulate_delete_leaf(db, leaf_index if leaf_index is not None else 0)
         if attack_type == "SPLIT_VIEW_FORK":
             return simulate_split_view_fork(db)
+        if attack_type == "BACKDATE_RECORD":
+            return simulate_backdate_record(db, record_uid or "")
+        if attack_type == "FORGED_POST_REVOKE":
+            return simulate_forged_post_revocation(db)
         raise ValueError(f"Unknown attack_type: {attack_type}")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -223,6 +234,7 @@ def api_rotate_key(department_code: str = "MH-REV", db: Session = Depends(get_db
         status="ACTIVE",
     )
     db.add(new_k)
+    log_audit(db, f"admin@{department_code.lower()}.gov.in", "ADMIN", "ROTATE_ISSUER_KEY", department_code, {"new_key_id": new_k.id})
     db.commit()
     return {"id": new_k.id, "department_code": department_code, "status": "ACTIVE", "public_key_hex": new_k.public_key_hex}
 
@@ -233,8 +245,184 @@ def api_revoke_key(key_id: str, db: Session = Depends(get_db)):
     if not k:
         raise HTTPException(status_code=404, detail="Key not found")
     k.status = "REVOKED"
+    k.revoked_at = datetime.now(timezone.utc)
+    log_audit(db, f"admin@{k.department_code.lower()}.gov.in", "ADMIN", "REVOKE_ISSUER_KEY", k.id, {"department": k.department_code})
     db.commit()
-    return {"id": k.id, "status": "REVOKED"}
+    return {"id": k.id, "status": "REVOKED", "revoked_at": k.revoked_at.isoformat()}
+
+
+@app.get("/api/v1/vault/records/{record_uid}/history")
+def api_record_history(record_uid: str, db: Session = Depends(get_db)):
+    rec = db.query(Record).filter_by(record_uid=record_uid).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return {
+        "record_uid": rec.record_uid,
+        "department_code": rec.department_code,
+        "citizen_ref": rec.citizen_ref,
+        "record_type": rec.record_type,
+        "status": rec.status,
+        "versions": [
+            {
+                "version": v.version,
+                "status": v.status,
+                "leaf_index": v.leaf_index,
+                "payload": json.loads(v.payload_json),
+                "canonical_digest_hex": v.canonical_digest_hex,
+                "issuer_key_id": v.issuer_key_id,
+                "revocation_reason": v.revocation_reason,
+                "created_at": v.created_at.isoformat() if v.created_at else None,
+            }
+            for v in rec.versions
+        ],
+    }
+
+
+@app.get("/api/v1/audit-logs")
+def api_audit_logs(limit: int = 30, db: Session = Depends(get_db)):
+    events = db.query(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": e.id,
+            "actor_id": e.actor_id,
+            "actor_role": e.actor_role,
+            "action": e.action,
+            "target_uid": e.target_uid,
+            "details": json.loads(e.details_json),
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+        }
+        for e in events
+    ]
+
+
+@app.get("/api/v1/benchmark/results")
+def api_benchmark_results():
+    bench_file = Path(__file__).resolve().parents[2] / "benchmarks" / "benchmark_results.json"
+    if bench_file.exists():
+        data = json.loads(bench_file.read_text(encoding="utf-8"))
+        return data.get("results", data) if isinstance(data, dict) else data
+    return []
+
+
+@app.post("/api/v1/benchmark/run")
+def api_run_live_benchmark(n: int = 100000):
+    """Run a live RFC 6962 Merkle Tree benchmark up to 100,000 records."""
+    n = min(max(n, 1000), 100000)
+    t0 = time.perf_counter()
+    leaves = [hash_leaf(f"BTL-LIVE-{i:06d}".encode("utf-8")) for i in range(n)]
+    tree = MerkleTree(leaves)
+    root = tree.root()
+    build_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    idx = n // 2
+    t1 = time.perf_counter()
+    proof = tree.inclusion_proof(idx)
+    proof_gen_ms = round((time.perf_counter() - t1) * 1000.0, 3)
+
+    t2 = time.perf_counter()
+    ok = verify_inclusion_proof(leaves[idx], idx, n, proof, root)
+    verify_ms = round((time.perf_counter() - t2) * 1000.0, 3)
+
+    return {
+        "records": n,
+        "proof_hashes": len(proof),
+        "build_ms": build_ms,
+        "proof_gen_ms": proof_gen_ms,
+        "verify_ms": verify_ms,
+        "verified": ok,
+        "under_2s_target": verify_ms < 2000.0,
+    }
+
+
+@app.get("/api/v1/vault/approvals/pending")
+def api_pending_approvals(db: Session = Depends(get_db)):
+    reqs = db.query(ApprovalRequest).filter_by(status="PENDING").order_by(ApprovalRequest.created_at.desc()).all()
+    out = []
+    for r in reqs:
+        ver = db.query(RecordVersion).filter_by(id=r.record_version_id).first()
+        rec = db.query(Record).filter_by(id=ver.record_id).first() if ver else None
+        if rec and ver:
+            out.append(
+                {
+                    "approval_id": r.id,
+                    "record_uid": rec.record_uid,
+                    "department_code": rec.department_code,
+                    "record_type": rec.record_type,
+                    "version": ver.version,
+                    "action_type": r.action_type,
+                    "maker_id": r.maker_id,
+                    "status": r.status,
+                }
+            )
+    return out
+
+
+@app.get("/api/v1/vault/records")
+def api_list_records(citizen_ref: Optional[str] = None, db: Session = Depends(get_db)):
+    q = db.query(Record)
+    if citizen_ref:
+        q = q.filter_by(citizen_ref=citizen_ref)
+    recs = q.order_by(Record.created_at.desc()).all()
+    return [
+        {
+            "record_uid": r.record_uid,
+            "department_code": r.department_code,
+            "citizen_ref": r.citizen_ref,
+            "record_type": r.record_type,
+            "current_version": r.current_version,
+            "status": r.status,
+        }
+        for r in recs
+    ]
+
+
+@app.get("/api/v1/vault/records/{record_uid}/vc")
+def api_get_w3c_vc(record_uid: str, version: Optional[int] = None, db: Session = Depends(get_db)):
+    """Export W3C Verifiable Credential Data Model v1.1 envelope + RFC 6962 proof."""
+    try:
+        bundle = export_bundle(db, record_uid, version)
+        return {
+            "@context": ["https://www.w3.org/2018/credentials/v1"],
+            "id": f"urn:btl:{bundle['record_uid']}:v{bundle['version']}",
+            "type": ["VerifiableCredential", "BharatTrustGovernmentRecord"],
+            "issuer": f"did:btl:dept:{bundle['department_code']}",
+            "issuanceDate": bundle["checkpoint"]["timestamp_iso"],
+            "credentialSubject": {
+                "record_uid": bundle["record_uid"],
+                "record_type": bundle["record_type"],
+                "version": bundle["version"],
+                "payload": bundle["payload"],
+            },
+            "proof": {
+                "type": "Ed25519Signature2020 + RFC6962MerkleInclusion",
+                "verificationMethod": f"did:btl:key:{bundle['issuer_key_id']}",
+                "proofPurpose": "assertionMethod",
+                "jws": bundle["issuer_signature_hex"],
+                "btlBundle": bundle,
+            },
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/v1/federation/anchor")
+def api_cross_state_anchor(db: Session = Depends(get_db)):
+    """GW-4 Bonus: Cross-state federation anchor between MH-STATE-LOG and KA-STATE-LOG."""
+    sth = db.query(SignedCheckpoint).order_by(SignedCheckpoint.tree_size.desc()).first()
+    if not sth:
+        raise HTTPException(status_code=404, detail="No checkpoint to cross-anchor yet")
+    from crypto import sign_bytes
+    ka_kp = generate_ed25519_keypair()
+    anchor_msg = f"CROSS-ANCHOR|MH->{sth.log_id}|{sth.tree_size}|{sth.root_hash_hex}".encode("utf-8")
+    ka_sig = sign_bytes(ka_kp.private_key_hex, anchor_msg).hex()
+    return {
+        "primary_state_log": "MH-STATE-LOG",
+        "witness_state_log": "KA-STATE-LOG",
+        "anchored_tree_size": sth.tree_size,
+        "anchored_root_hash_hex": sth.root_hash_hex,
+        "witness_public_key_hex": ka_kp.public_key_hex,
+        "witness_signature_hex": ka_sig,
+    }
 
 
 @app.post("/api/v1/demo/seed")

@@ -126,3 +126,14 @@ class SignedCheckpoint(Base):
     operator_key_id = Column(String(36), ForeignKey("log_operator_keys.id"), nullable=False)
     operator_signature_hex = Column(String(128), nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    id = Column(String(36), primary_key=True, default=_uuid)
+    actor_id = Column(String(64), nullable=False)
+    actor_role = Column(String(32), nullable=False)
+    action = Column(String(64), nullable=False)
+    target_uid = Column(String(64), nullable=False)
+    details_json = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_utcnow)

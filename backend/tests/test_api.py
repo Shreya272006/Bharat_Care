@@ -1,28 +1,7 @@
 """End-to-end API tests for Maker-Checker issuance, v1 -> v2 -> revoked, and verification."""
 
-import os
-import sys
-from pathlib import Path
 from fastapi.testclient import TestClient
-
-os.environ["BTL_DATABASE_URL"] = "sqlite:///./test_btl_api.db"
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from app.main import app, engine  # noqa: E402
-from app.models import Base  # noqa: E402
-
-
-def setup_module():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-
-
-def teardown_module():
-    engine.dispose()
-    db_file = Path("test_btl_api.db")
-    if db_file.exists():
-        db_file.unlink()
-
+from app.main import app
 
 client = TestClient(app)
 
@@ -94,7 +73,31 @@ def test_full_lifecycle_issue_amend_revoke_and_tamper():
     cons = client.get("/api/v1/log/proof/consistency?first=1&second=2")
     assert cons.status_code == 200
 
-    # 7. Revoke record -> v2 becomes REVOKED
+    # 7. Check full linked version history & audit logs
+    hist = client.get(f"/api/v1/vault/records/{uid}/history").json()
+    assert len(hist["versions"]) == 2
+    assert hist["versions"][0]["status"] == "SUPERSEDED"
+    assert hist["versions"][1]["status"] == "ISSUED"
+
+    logs = client.get("/api/v1/audit-logs").json()
+    assert len(logs) >= 4
+
+    # 8. Rotate key -> historical v2 bundle still verifies VALID
+    rot = client.post("/api/v1/keys/rotate?department_code=MH-REV")
+    assert rot.status_code == 200
+    assert client.post("/api/v1/verify/bundle", json=bundle_v2).json()["verdict"] == "VALID"
+
+    # 9. Revoke old key -> historical v2 issued BEFORE revocation still verifies VALID
+    old_key_id = bundle_v2["issuer_key_id"]
+    client.post(f"/api/v1/keys/{old_key_id}/revoke")
+    assert client.post("/api/v1/verify/bundle", json=bundle_v2).json()["verdict"] == "VALID"
+
+    # 9b. Post-revocation forgery signed with revoked key -> fails with KEY_REVOKED
+    forge_res = client.post("/api/v1/simulate/attack", params={"attack_type": "FORGED_POST_REVOKE"}).json()
+    forged_bundle = client.get(f"/api/v1/vault/records/{forge_res['forged_record_uid']}/bundle").json()
+    assert client.post("/api/v1/verify/bundle", json=forged_bundle).json()["verdict"] == "KEY_REVOKED"
+
+    # 10. Revoke record -> v2 becomes REVOKED
     rev = client.post(
         f"/api/v1/vault/records/{uid}/revoke",
         json={"maker_id": "maker@mh-rev.gov.in", "reason": "Duplicate entry"},
@@ -104,3 +107,27 @@ def test_full_lifecycle_issue_amend_revoke_and_tamper():
         json={"checker_id": "checker@mh-rev.gov.in", "approve": True},
     )
     assert client.post("/api/v1/verify/bundle", json=bundle_v2).json()["verdict"] == "REVOKED"
+
+
+def test_public_endpoints_contain_zero_pii_or_private_keys():
+    res = client.post(
+        "/api/v1/vault/records",
+        json={
+            "department_code": "MH-REV",
+            "citizen_ref": "CIT-SECRET-99",
+            "record_type": "LAND_7_12",
+            "payload": {"owner": "Aarav Deshmukh", "phone": "9876543210", "area_acres": 3.2},
+            "maker_id": "maker@mh-rev.gov.in",
+        },
+    ).json()
+    client.post(
+        f"/api/v1/vault/approvals/{res['approval_id']}/decide",
+        json={"checker_id": "checker@mh-rev.gov.in", "approve": True},
+    )
+
+    for endpoint in ("/api/v1/log/leaves", "/api/v1/log/checkpoint/latest", "/api/v1/keys"):
+        body = client.get(endpoint).text
+        assert "Aarav Deshmukh" not in body
+        assert "9876543210" not in body
+        assert "private_key" not in body
+        assert "privacy_salt" not in body

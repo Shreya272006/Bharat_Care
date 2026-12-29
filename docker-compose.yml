@@ -1,11 +1,28 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=btl_user
+      - POSTGRES_PASSWORD=btl_pass
+      - POSTGRES_DB=bharat_trust_log
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U btl_user -d bharat_trust_log"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   backend:
     build: ./backend
     ports:
       - "8000:8000"
     environment:
-      - BTL_DATABASE_URL=sqlite:///./bharat_trust_log.db
+      - BTL_DATABASE_URL=postgresql://btl_user:btl_pass@postgres:5432/bharat_trust_log
       - BTL_MONITOR_DB=monitor_isolated.db
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   frontend:
     build: ./frontend
