@@ -299,7 +299,8 @@ def api_audit_logs(limit: int = 30, db: Session = Depends(get_db)):
 def api_benchmark_results():
     bench_file = Path(__file__).resolve().parents[2] / "benchmarks" / "benchmark_results.json"
     if bench_file.exists():
-        return json.loads(bench_file.read_text(encoding="utf-8"))
+        data = json.loads(bench_file.read_text(encoding="utf-8"))
+        return data.get("results", data) if isinstance(data, dict) else data
     return []
 
 
