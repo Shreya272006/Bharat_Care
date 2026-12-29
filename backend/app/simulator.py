@@ -76,3 +76,70 @@ def simulate_backdate_record(db: Session, record_uid: str) -> Dict[str, Any]:
     log_audit(db, "insider_dba", "ATTACK_SIM", "BACKDATE_RECORD", record_uid, {"old_ts": old_ts, "new_ts": backdated.isoformat()})
     db.commit()
     return {"attack": "BACKDATE_RECORD", "record_uid": record_uid, "old_created_at": old_ts, "backdated_to": backdated.isoformat()}
+
+
+def simulate_forged_post_revocation(db: Session, department_code: str = "MH-REV") -> Dict[str, Any]:
+    """Simulate an attacker signing a forged record using a REVOKED key after revocation."""
+    from datetime import timedelta
+    from crypto import canonicalize_json, sign_bytes, sign_sth
+    from .service import LOG_ID, _load_merkle_tree, _now_iso, build_public_envelope, compute_commitment_digest, ensure_bootstrap_keys
+    import os
+    import uuid
+
+    revoked_key = (
+        db.query(IssuerKey)
+        .filter_by(department_code=department_code, status="REVOKED")
+        .first()
+    )
+    if not revoked_key:
+        # Revoke the current active key first so the demo works in 1 click
+        ik, _ = ensure_bootstrap_keys(db, department_code)
+        ik.status = "REVOKED"
+        ik.revoked_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+        db.flush()
+        revoked_key = ik
+        # Also spin up a new active key for future legitimate records
+        from crypto import generate_ed25519_keypair
+        kp = generate_ed25519_keypair()
+        db.add(IssuerKey(department_code=department_code, public_key_hex=kp.public_key_hex, private_key_hex=kp.private_key_hex, status="ACTIVE"))
+        db.flush()
+
+    _, op_key = ensure_bootstrap_keys(db, department_code)
+    uid = f"BTL-FORGE-{uuid.uuid4().hex[:6].upper()}"
+    payload = {"survey_no": "999/F", "area_acres": 50.0, "owner": "Forged Attacker"}
+    salt_hex = os.urandom(32).hex()
+    digest = compute_commitment_digest(payload, salt_hex)
+    sig_hex = sign_bytes(revoked_key.private_key_hex, digest).hex()
+
+    rec = Record(record_uid=uid, department_code=department_code, citizen_ref="CIT-FORGE", record_type="LAND_7_12", current_version=1, status="ISSUED")
+    db.add(rec)
+    db.flush()
+    post_ts = datetime.now(timezone.utc) + timedelta(seconds=1)
+    ver = RecordVersion(
+        record_id=rec.id,
+        version=1,
+        payload_json=json.dumps(payload),
+        privacy_salt_hex=salt_hex,
+        canonical_digest_hex=digest.hex(),
+        issuer_key_id=revoked_key.id,
+        issuer_signature_hex=sig_hex,
+        status="ISSUED",
+        created_at=post_ts,
+    )
+    db.add(ver)
+    db.flush()
+
+    env = build_public_envelope(uid, 1, department_code, "LAND_7_12", "ISSUED", digest.hex(), revoked_key.id, sig_hex)
+    env_bytes = canonicalize_json(env)
+    lh = hash_leaf(env_bytes)
+    tree = _load_merkle_tree(db)
+    idx = tree.append_leaf_hash(lh)
+    ver.leaf_index = idx
+    db.add(LogLeaf(leaf_index=idx, leaf_hash_hex=lh.hex(), envelope_json=env_bytes.decode("utf-8"), record_uid=uid, version=1))
+    root = tree.root()
+    ts = _now_iso()
+    sth_sig = sign_sth(op_key.private_key_hex, LOG_ID, tree.size, root, ts)
+    db.add(SignedCheckpoint(log_id=LOG_ID, tree_size=tree.size, root_hash_hex=root.hex(), timestamp_iso=ts, operator_key_id=op_key.id, operator_signature_hex=sth_sig.hex()))
+    log_audit(db, "compromised_key", "ATTACK_SIM", "FORGED_POST_REVOKE", uid, {"revoked_key_id": revoked_key.id})
+    db.commit()
+    return {"attack": "FORGED_POST_REVOKE", "forged_record_uid": uid, "revoked_key_id": revoked_key.id}

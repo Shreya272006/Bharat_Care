@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import time
 from typing import Optional
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,10 +32,11 @@ from .service import (
     propose_revocation,
     verify_bundle,
 )
-from crypto import generate_ed25519_keypair
+from crypto import MerkleTree, generate_ed25519_keypair, hash_leaf, verify_inclusion_proof
 from .simulator import (
     simulate_backdate_record,
     simulate_delete_leaf,
+    simulate_forged_post_revocation,
     simulate_modify_record,
     simulate_split_view_fork,
 )
@@ -183,6 +185,8 @@ def api_simulate_attack(
             return simulate_split_view_fork(db)
         if attack_type == "BACKDATE_RECORD":
             return simulate_backdate_record(db, record_uid or "")
+        if attack_type == "FORGED_POST_REVOKE":
+            return simulate_forged_post_revocation(db)
         raise ValueError(f"Unknown attack_type: {attack_type}")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -296,6 +300,36 @@ def api_benchmark_results():
     if bench_file.exists():
         return json.loads(bench_file.read_text(encoding="utf-8"))
     return []
+
+
+@app.post("/api/v1/benchmark/run")
+def api_run_live_benchmark(n: int = 100000):
+    """Run a live RFC 6962 Merkle Tree benchmark up to 100,000 records."""
+    n = min(max(n, 1000), 100000)
+    t0 = time.perf_counter()
+    leaves = [hash_leaf(f"BTL-LIVE-{i:06d}".encode("utf-8")) for i in range(n)]
+    tree = MerkleTree(leaves)
+    root = tree.root()
+    build_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    idx = n // 2
+    t1 = time.perf_counter()
+    proof = tree.inclusion_proof(idx)
+    proof_gen_ms = round((time.perf_counter() - t1) * 1000.0, 3)
+
+    t2 = time.perf_counter()
+    ok = verify_inclusion_proof(leaves[idx], idx, n, proof, root)
+    verify_ms = round((time.perf_counter() - t2) * 1000.0, 3)
+
+    return {
+        "records": n,
+        "proof_hashes": len(proof),
+        "build_ms": build_ms,
+        "proof_gen_ms": proof_gen_ms,
+        "verify_ms": verify_ms,
+        "verified": ok,
+        "under_2s_target": verify_ms < 2000.0,
+    }
 
 
 @app.get("/api/v1/vault/approvals/pending")

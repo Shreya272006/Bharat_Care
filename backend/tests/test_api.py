@@ -113,6 +113,11 @@ def test_full_lifecycle_issue_amend_revoke_and_tamper():
     client.post(f"/api/v1/keys/{old_key_id}/revoke")
     assert client.post("/api/v1/verify/bundle", json=bundle_v2).json()["verdict"] == "VALID"
 
+    # 9b. Post-revocation forgery signed with revoked key -> fails with KEY_REVOKED
+    forge_res = client.post("/api/v1/simulate/attack", params={"attack_type": "FORGED_POST_REVOKE"}).json()
+    forged_bundle = client.get(f"/api/v1/vault/records/{forge_res['forged_record_uid']}/bundle").json()
+    assert client.post("/api/v1/verify/bundle", json=forged_bundle).json()["verdict"] == "KEY_REVOKED"
+
     # 10. Revoke record -> v2 becomes REVOKED
     rev = client.post(
         f"/api/v1/vault/records/{uid}/revoke",
