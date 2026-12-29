@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import * as ed from "@noble/ed25519";
 import { QRCodeSVG } from "qrcode.react";
+import translations from "../i18n/translations.json";
 import {
   ShieldCheck,
   FileCheck2,
@@ -20,11 +21,13 @@ import {
   Printer,
   History,
   KeyRound,
-  WifiOff,
-  Wifi,
+  Languages,
+  Volume2,
+  Zap,
 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+const TTS_URL = process.env.NEXT_PUBLIC_TTS_URL || "http://127.0.0.1:8001/tts";
 
 const DEPARTMENTS = [
   { code: "MH-REV", name: "Land Revenue (7/12 Extract)", defaultType: "LAND_7_12" },
@@ -34,30 +37,6 @@ const DEPARTMENTS = [
   { code: "MH-TRP", name: "Transport Authority", defaultType: "DRIVING_LIC" },
   { code: "MH-LIC", name: "Trade & Licensing", defaultType: "TRADE_LIC" },
 ];
-
-const VERDICT_LABELS: Record<string, Record<string, string>> = {
-  en: {
-    VALID: "Verified — Record & Signatures Match RFC 6962 Transparency Log",
-    SUPERSEDED: "Superseded — A Newer Official Version (v2+) Exists",
-    REVOKED: "Revoked — This Record Has Been Officially Revoked",
-    TAMPERED: "Tamper Detected — Cryptographic Verification Failed",
-    KEY_REVOKED: "Key Revoked — Forgery Signed With Compromised/Revoked Key",
-  },
-  hi: {
-    VALID: "सत्यापित — रिकॉर्ड और हस्ताक्षर पारदर्शिता लॉग से मेल खाते हैं",
-    SUPERSEDED: "संशोधित — इस रिकॉर्ड का नया संस्करण (v2+) उपलब्ध है",
-    REVOKED: "रद्द — यह रिकॉर्ड आधिकारिक रूप से रद्द कर दिया गया है",
-    TAMPERED: "छेड़छाड़ पाई गई — क्रिप्टोग्राफिक सत्यापन विफल",
-    KEY_REVOKED: "कुंजी रद्द — रद्द की गई कुंजी से जाली हस्ताक्षर पाया गया",
-  },
-  mr: {
-    VALID: "पडताळले — नोंद आणि स्वाक्षरी पारदर्शकता लॉगशी जुळतात",
-    SUPERSEDED: "सुधारित — या नोंदीची नवीन आवृत्ती (v2+) उपलब्ध आहे",
-    REVOKED: "रद्द — ही नोंद अधिकृतपणे रद्द करण्यात आली आहे",
-    TAMPERED: "छेडछाड आढळली — क्रिप्टोग्राफिक पडताळणी अयशस्वी",
-    KEY_REVOKED: "की रद्द — रद्द केलेल्या कीद्वारे बनावट स्वाक्षरी आढळली",
-  },
-};
 
 type Role = "MAKER" | "CHECKER" | "ADMIN" | "CITIZEN" | "AUDITOR";
 
@@ -100,9 +79,9 @@ export default function HomePage() {
   const [lang, setLang] = useState<"en" | "hi" | "mr">("en");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const isLight = theme === "light";
+  const t = translations[lang];
 
-  // Network & Feedback
-  const [apiOnline, setApiOnline] = useState<boolean>(true);
+  // Feedback
   const [errorBanner, setErrorBanner] = useState<string>("");
 
   // Dept state
@@ -139,6 +118,8 @@ export default function HomePage() {
   const [consFirst, setConsFirst] = useState("1");
   const [consSecond, setConsSecond] = useState("2");
   const [consResult, setConsResult] = useState<string>("");
+  const [liveBenchResult, setLiveBenchResult] = useState<string>("");
+  const [benchRunning, setBenchRunning] = useState(false);
 
   useEffect(() => {
     void checkHealthAndLoad();
@@ -147,13 +128,12 @@ export default function HomePage() {
   async function checkHealthAndLoad() {
     try {
       const res = await fetch(`${API_BASE}/health`);
-      setApiOnline(res.ok);
       if (res.ok) {
         setErrorBanner("");
         await Promise.all([refreshPendingAndKeys(), loadCitizenRecords()]);
       }
     } catch {
-      setApiOnline(false);
+      // Backend optional for offline browser verification
     }
   }
 
@@ -162,7 +142,7 @@ export default function HomePage() {
       const res = await fetch(`${API_BASE}/api/v1/vault/records`);
       if (res.ok) setCitizenRecords(await res.json());
     } catch {
-      setApiOnline(false);
+      // ignore
     }
   }
 
@@ -177,7 +157,7 @@ export default function HomePage() {
       if (kRes.ok) setIssuerKeys(await kRes.json());
       if (aRes.ok) setAuditLogs(await aRes.json());
     } catch {
-      setApiOnline(false);
+      // ignore
     }
   }
 
@@ -519,7 +499,92 @@ export default function HomePage() {
       if (fedRes.ok) setFederationAnchor(JSON.stringify(await fedRes.json(), null, 2));
       if (benchRes.ok) setBenchmarkRows(await benchRes.json());
     } catch {
-      setApiOnline(false);
+      // ignore
+    }
+  }
+
+  function handleSimulateTamperInVerifier() {
+    try {
+      const b = JSON.parse(verifyInput);
+      if (b.payload && typeof b.payload === "object") {
+        b.payload.area_acres = 5.0;
+        b.payload.tampered_demo = true;
+      }
+      setVerifyInput(JSON.stringify(b, null, 2));
+      setVerifyResult(null);
+    } catch {
+      setErrorBanner("Load or paste a valid .btlproof.json bundle first.");
+    }
+  }
+
+  async function handleSpeakVerdict(text: string) {
+    // Try local Kokoro TTS server first; fallback cleanly to browser Web Speech API
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(TTS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, voice: "af_heart" }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.onended = () => URL.revokeObjectURL(url);
+        await audio.play();
+        return;
+      }
+    } catch {
+      // Kokoro not running — fallback to built-in browser speech
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang === "hi" ? "hi-IN" : lang === "mr" ? "mr-IN" : "en-IN";
+      window.speechSynthesis.speak(utter);
+    }
+  }
+
+  async function handleRunLiveBenchmark() {
+    setBenchRunning(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/benchmark/run?n=100000`, { method: "POST" });
+      if (res.ok) setLiveBenchResult(JSON.stringify(await res.json(), null, 2));
+    } catch {
+      setErrorBanner("Could not run live benchmark.");
+    } finally {
+      setBenchRunning(false);
+    }
+  }
+
+  function applyDeptPreset(preset: "land" | "rti" | "tender" | "edu") {
+    if (preset === "land") {
+      setDeptCode("MH-REV");
+      setRecordType("LAND_7_12");
+      setSurveyNo("42/1");
+      setAreaAcres("2.0");
+      setOwnerName("Ramesh Patil");
+    } else if (preset === "rti") {
+      setDeptCode("MH-RTI");
+      setRecordType("RTI_REPLY");
+      setSurveyNo("RTI-MH-2026-904");
+      setAreaAcres("1.0");
+      setOwnerName("Public Info Officer");
+    } else if (preset === "tender") {
+      setDeptCode("MH-MUN");
+      setRecordType("TENDER_AWARD");
+      setSurveyNo("TND-PMC-441");
+      setAreaAcres("14.5");
+      setOwnerName("InfraWorks Pvt Ltd");
+    } else {
+      setDeptCode("MH-EDU");
+      setRecordType("DEGREE_CERT");
+      setSurveyNo("SPPU-2026-881");
+      setAreaAcres("8.9");
+      setOwnerName("Sneha Deshmukh");
     }
   }
 
@@ -554,47 +619,55 @@ export default function HomePage() {
   return (
     <div className={isLight ? "min-h-screen bg-slate-50 text-slate-900" : "min-h-screen bg-[#0b1120] text-slate-200"}>
       <main className="mx-auto w-full max-w-6xl px-3 py-4 sm:p-6 space-y-5">
-        {/* TOP HEADER: Brand + Top-Right Corner Theme Toggle */}
+        {/* TOP HEADER: Brand + Top-Right Corner Language & Theme Switchers */}
         <header className={`space-y-3 border-b pb-4 ${borderCls}`}>
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <ShieldCheck className="h-8 w-8 shrink-0 text-emerald-600" />
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className={`text-lg sm:text-2xl font-bold truncate ${isLight ? "text-slate-900" : "text-white"}`}>
-                    Bharat Trust Log
-                  </h1>
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      apiOnline
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
-                    {apiOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-                    {apiOnline ? "Online" : "Offline Ready"}
-                  </span>
-                </div>
+                <h1 className={`text-lg sm:text-2xl font-bold truncate ${isLight ? "text-slate-900" : "text-white"}`}>
+                  {t.appTitle}
+                </h1>
                 <p className={`text-xs truncate ${subTextCls}`}>
-                  Profile: <span className="font-semibold text-emerald-600">{ROLE_PROFILES[role].label}</span>
+                  {t.profilePrefix}: <span className="font-semibold text-emerald-600">{ROLE_PROFILES[role].label}</span>
                 </p>
               </div>
             </div>
 
-            {/* TOP-RIGHT CORNER THEME SWITCHER */}
-            <button
-              onClick={() => setTheme(isLight ? "dark" : "light")}
-              aria-label="Toggle Light/Dark Theme"
-              title={isLight ? "Switch to Dark Mode" : "Switch to Light Mode"}
-              className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition ${
-                isLight
-                  ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
-                  : "bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-700"
-              }`}
-            >
-              {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-              <span>{isLight ? "Dark" : "Light"}</span>
-            </button>
+            {/* TOP-RIGHT CORNER LANGUAGE + THEME SWITCHERS */}
+            <div className="shrink-0 flex items-center gap-1.5">
+              <div
+                className={`flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${
+                  isLight ? "bg-white border-slate-300 text-slate-700" : "bg-slate-800 border-slate-700 text-slate-200"
+                }`}
+              >
+                <Languages className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <select
+                  aria-label="Select Language"
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value as "en" | "hi" | "mr")}
+                  className="bg-transparent focus:outline-none cursor-pointer text-xs font-semibold"
+                >
+                  <option value="en" className="text-slate-900">EN</option>
+                  <option value="hi" className="text-slate-900">हिं</option>
+                  <option value="mr" className="text-slate-900">मरा</option>
+                </select>
+              </div>
+
+              <button
+                onClick={() => setTheme(isLight ? "dark" : "light")}
+                aria-label="Toggle Light/Dark Theme"
+                title={isLight ? "Switch to Dark Mode" : "Switch to Light Mode"}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold border transition ${
+                  isLight
+                    ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+                    : "bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-700"
+                }`}
+              >
+                {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                <span>{isLight ? "Dark" : "Light"}</span>
+              </button>
+            </div>
           </div>
 
           {/* COMPACT ROLE + NAVIGATION BAR */}
@@ -629,7 +702,7 @@ export default function HomePage() {
                     : "bg-slate-800 text-slate-300"
                 }`}
               >
-                <Building2 className="h-4 w-4 shrink-0" /> Dept Portal
+                <Building2 className="h-4 w-4 shrink-0" /> {t.tabDept}
               </button>
               <button
                 onClick={() => setTab("citizen")}
@@ -641,7 +714,7 @@ export default function HomePage() {
                     : "bg-slate-800 text-slate-300"
                 }`}
               >
-                <UserCheck className="h-4 w-4 shrink-0" /> Citizen Verify
+                <UserCheck className="h-4 w-4 shrink-0" /> {t.tabCitizen}
               </button>
               <button
                 onClick={() => setTab("monitor")}
@@ -653,7 +726,7 @@ export default function HomePage() {
                     : "bg-slate-800 text-slate-300"
                 }`}
               >
-                <Terminal className="h-4 w-4 shrink-0" /> Monitor Lab
+                <Terminal className="h-4 w-4 shrink-0" /> {t.tabMonitor}
               </button>
               <button
                 onClick={handleLoadPublicLog}
@@ -665,7 +738,7 @@ export default function HomePage() {
                     : "bg-slate-800 text-slate-300"
                 }`}
               >
-                <Globe className="h-4 w-4 shrink-0" /> Public Log
+                <Globe className="h-4 w-4 shrink-0" /> {t.tabLog}
               </button>
             </nav>
           </div>
@@ -682,7 +755,15 @@ export default function HomePage() {
         {tab === "dept" && (
           <section className="grid gap-5 md:grid-cols-2">
             <div className={`${cardCls} space-y-4`}>
-              <h2 className={headingCls}>Issue Government Record (Maker-Checker)</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className={headingCls}>{t.issueTitle}</h2>
+                <div className="flex flex-wrap gap-1">
+                  <button onClick={() => applyDeptPreset("land")} className="rounded border border-slate-300 px-2 py-0.5 text-[10px] font-semibold hover:bg-emerald-50">7/12 Land</button>
+                  <button onClick={() => applyDeptPreset("rti")} className="rounded border border-slate-300 px-2 py-0.5 text-[10px] font-semibold hover:bg-emerald-50">RTI Reply</button>
+                  <button onClick={() => applyDeptPreset("tender")} className="rounded border border-slate-300 px-2 py-0.5 text-[10px] font-semibold hover:bg-emerald-50">Tender</button>
+                  <button onClick={() => applyDeptPreset("edu")} className="rounded border border-slate-300 px-2 py-0.5 text-[10px] font-semibold hover:bg-emerald-50">Degree</button>
+                </div>
+              </div>
               <select
                 value={deptCode}
                 onChange={(e) => {
@@ -712,19 +793,19 @@ export default function HomePage() {
                   onClick={handleSubmitDraftOnly}
                   className="w-full rounded-lg bg-slate-800 py-2.5 text-xs font-semibold text-white hover:bg-slate-700"
                 >
-                  1. Maker: Submit Draft
+                  {t.btnSubmitDraft}
                 </button>
                 <button
                   onClick={handleCreateAndApprove}
                   className="w-full rounded-lg bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500"
                 >
-                  Quick Issue & Approve
+                  {t.btnQuickIssue}
                 </button>
                 <button
                   onClick={handleSeedDemo}
                   className="w-full rounded-lg border border-emerald-600 py-2.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-50"
                 >
-                  Seed 6 Departments
+                  {t.btnSeed6}
                 </button>
               </div>
 
@@ -753,13 +834,13 @@ export default function HomePage() {
                     onClick={handleAmendV2}
                     className="rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white hover:bg-amber-500"
                   >
-                    Amend (v1 → v2)
+                    {t.btnAmend}
                   </button>
                   <button
                     onClick={handleRevokeRecord}
                     className="rounded-lg bg-rose-600 py-2 text-xs font-semibold text-white hover:bg-rose-500"
                   >
-                    Revoke Record
+                    {t.btnRevoke}
                   </button>
                 </div>
               )}
@@ -769,7 +850,7 @@ export default function HomePage() {
             {/* RIGHT COLUMN: PRINTABLE CERTIFICATE + QR + PROOF BUNDLE */}
             <div className={`${cardCls} space-y-4`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className={headingCls}>Credential &amp; .btlproof.json</h2>
+                <h2 className={headingCls}>{t.credentialTitle}</h2>
                 {bundleJson && (
                   <div className="flex flex-wrap gap-1.5">
                     <button
@@ -889,19 +970,14 @@ export default function HomePage() {
             <div className={`space-y-4 ${cardCls}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className={`${headingCls} flex items-center gap-2`}>
-                  <FileCheck2 className="h-5 w-5 text-emerald-600" /> Citizen Proof Verifier
+                  <FileCheck2 className="h-5 w-5 text-emerald-600" /> {t.verifierTitle}
                 </h2>
-                <select value={lang} onChange={(e) => setLang(e.target.value as "en" | "hi" | "mr")} className={inputCls}>
-                  <option value="en">English</option>
-                  <option value="hi">हिंदी (Hindi)</option>
-                  <option value="mr">मराठी (Marathi)</option>
-                </select>
               </div>
               <textarea
                 value={verifyInput}
                 onChange={(e) => setVerifyInput(e.target.value)}
                 rows={9}
-                placeholder="Paste .btlproof.json bundle here or load from Issued Records Vault above..."
+                placeholder={t.verifierPlaceholder}
                 className={`w-full rounded-lg border p-3 font-mono text-xs ${
                   isLight ? "border-slate-300 bg-slate-50 text-slate-800" : "border-slate-700 bg-slate-950 text-slate-200"
                 }`}
@@ -911,20 +987,26 @@ export default function HomePage() {
                   onClick={handleVerifyOnline}
                   className="rounded-lg bg-emerald-600 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-500"
                 >
-                  Verify Online (API)
+                  {t.btnVerifyOnline}
                 </button>
                 <button
                   onClick={handleVerifyOffline}
                   className="rounded-lg bg-slate-800 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-slate-700"
                 >
-                  Verify Offline (Browser WebCrypto + Ed25519)
+                  {t.btnVerifyOffline}
+                </button>
+                <button
+                  onClick={handleSimulateTamperInVerifier}
+                  className="rounded-lg bg-rose-600 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-rose-500"
+                >
+                  {t.btnTamperTest}
                 </button>
                 <label
                   className={`flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2.5 text-xs sm:text-sm font-medium ${
                     isLight ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-100" : "border-slate-700 bg-slate-800 text-slate-200"
                   }`}
                 >
-                  <Upload className="h-4 w-4" /> Upload .btlproof.json
+                  <Upload className="h-4 w-4" /> {t.btnUpload}
                   <input
                     type="file"
                     accept=".json"
@@ -954,13 +1036,26 @@ export default function HomePage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm sm:text-base font-bold">
-                      {VERDICT_LABELS[lang][verifyResult.verdict] || verifyResult.verdict}
+                      {(t.verdicts as Record<string, string>)[verifyResult.verdict] || verifyResult.verdict}
                     </p>
-                    {verifyResult.mode && (
-                      <span className="rounded-full bg-black/10 px-2.5 py-0.5 text-[10px] font-bold">
-                        {verifyResult.mode} VERIFICATION
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() =>
+                          void handleSpeakVerdict(
+                            (t.verdicts as Record<string, string>)[verifyResult.verdict] || verifyResult.message
+                          )
+                        }
+                        title="Listen (Kokoro TTS / Browser Voice)"
+                        className="inline-flex items-center gap-1 rounded-full bg-black/10 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-black/20"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" /> {t.listenBtn}
+                      </button>
+                      {verifyResult.mode && (
+                        <span className="rounded-full bg-black/10 px-2.5 py-0.5 text-[10px] font-bold">
+                          {verifyResult.mode}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <p className="text-xs opacity-90">{verifyResult.message}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
@@ -971,12 +1066,30 @@ export default function HomePage() {
                       </div>
                     ))}
                   </div>
+                  {parsedBundle && Array.isArray(parsedBundle.audit_path_hex) && (
+                    <div className="border-t border-black/10 pt-2.5 space-y-1.5 text-[11px]">
+                      <p className="font-semibold">{t.merklePathTitle} (Leaf #{String(parsedBundle.leaf_index)} → Tree Size {String(parsedBundle.tree_size)}):</p>
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                        <span className="rounded bg-black/10 px-2 py-0.5">Leaf #{String(parsedBundle.leaf_index)}</span>
+                        {(parsedBundle.audit_path_hex as string[]).map((h, i) => (
+                          <React.Fragment key={i}>
+                            <span>+</span>
+                            <span className="rounded bg-black/10 px-2 py-0.5">{h.slice(0, 8)}..</span>
+                          </React.Fragment>
+                        ))}
+                        <span>=</span>
+                        <span className="rounded bg-emerald-600 text-white px-2 py-0.5">
+                          Root {String(parsedBundle.root_hash_hex || "").slice(0, 10)}..
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
               {/* HONEST SCOPE NOTICE */}
               <div className={`rounded-lg border p-3 text-xs ${isLight ? "border-slate-200 bg-slate-50 text-slate-600" : "border-slate-800 bg-slate-950 text-slate-400"}`}>
-                <strong>Honest Cryptographic Scope:</strong> Offline verification proves byte integrity, Ed25519 issuer authenticity, and RFC 6962 Merkle inclusion against the cached Signed Tree Head (STH). It cannot detect post-checkpoint revocations or global split-view forks without syncing newer checkpoints.
+                <strong>{t.honestScopeTitle}</strong> {t.honestScopeBody}
               </div>
             </div>
           </section>
@@ -987,23 +1100,37 @@ export default function HomePage() {
           <section className="space-y-5">
             <div className={`space-y-4 ${cardCls}`}>
               <h2 className={`${headingCls} flex items-center gap-2`}>
-                <AlertTriangle className="h-5 w-5 text-amber-500" /> Independent Security Monitor &amp; Insider Attack Lab
+                <AlertTriangle className="h-5 w-5 text-amber-500" /> {t.monitorTitle}
               </h2>
               <div className="flex flex-wrap gap-2.5 text-white">
                 <button onClick={handleRunMonitor} className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs sm:text-sm font-semibold">
-                  Run Independent Audit
+                  {t.btnRunAudit}
                 </button>
                 <button onClick={() => handleAttack("MODIFY_RECORD")} className="rounded-lg bg-rose-700 px-3.5 py-2 text-xs sm:text-sm font-semibold">
-                  SQL Tamper (2 → 5 acres)
+                  {t.btnTamperSql}
                 </button>
                 <button onClick={() => handleAttack("BACKDATE_RECORD")} className="rounded-lg bg-orange-600 px-3.5 py-2 text-xs sm:text-sm font-semibold">
-                  Backdate Record (2024)
+                  {t.btnBackdate}
                 </button>
                 <button onClick={() => handleAttack("SPLIT_VIEW_FORK")} className="rounded-lg bg-amber-700 px-3.5 py-2 text-xs sm:text-sm font-semibold">
-                  Split-View Fork
+                  {t.btnSplitView}
                 </button>
                 <button onClick={() => handleAttack("DELETE_LEAF")} className="rounded-lg bg-rose-900 px-3.5 py-2 text-xs sm:text-sm font-semibold">
-                  Delete Log Leaf
+                  {t.btnDeleteLeaf}
+                </button>
+                <button
+                  onClick={async () => {
+                    const res = await fetch(`${API_BASE}/api/v1/simulate/attack?attack_type=FORGED_POST_REVOKE`, { method: "POST" });
+                    const d = await res.json();
+                    if (d.forged_record_uid) {
+                      await loadRecordBundleToVerifier(d.forged_record_uid);
+                      await loadCitizenRecords();
+                      setMonitorResult(JSON.stringify(d, null, 2));
+                    }
+                  }}
+                  className="rounded-lg bg-purple-700 px-3.5 py-2 text-xs sm:text-sm font-semibold"
+                >
+                  Post-Revoke Key Forgery
                 </button>
               </div>
               <pre
@@ -1020,10 +1147,10 @@ export default function HomePage() {
               <div className={`${cardCls} space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className={`${headingCls} flex items-center gap-2`}>
-                    <KeyRound className="h-4 w-4 text-emerald-600" /> Ed25519 Key Lifecycle ({deptCode})
+                    <KeyRound className="h-4 w-4 text-emerald-600" /> {t.keyLifecycleTitle} ({deptCode})
                   </h3>
                   <button onClick={handleRotateKey} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white font-semibold">
-                    Rotate Key
+                    {t.btnRotateKey}
                   </button>
                 </div>
                 <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -1043,7 +1170,7 @@ export default function HomePage() {
               </div>
 
               <div className={`${cardCls} space-y-3`}>
-                <h3 className={headingCls}>Immutable Audit Trail (Latest 15)</h3>
+                <h3 className={headingCls}>{t.auditTrailTitle}</h3>
                 <div className="space-y-1.5 max-h-60 overflow-y-auto text-xs">
                   {auditLogs.map((a) => (
                     <div key={a.id} className={`flex items-center justify-between gap-2 border-b pb-1.5 ${borderCls}`}>
@@ -1066,7 +1193,7 @@ export default function HomePage() {
             <div className={`space-y-4 ${cardCls}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className={`${headingCls} flex items-center gap-2`}>
-                  <Globe className="h-5 w-5 text-emerald-600" /> Public Transparency Log (Zero PII)
+                  <Globe className="h-5 w-5 text-emerald-600" /> {t.publicLogTitle}
                 </h2>
                 {latestSth && (
                   <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
@@ -1077,7 +1204,16 @@ export default function HomePage() {
 
               {/* 100,000-RECORD BENCHMARK TABLE */}
               <div className={`rounded-lg border p-3 space-y-2 ${isLight ? "border-emerald-200 bg-emerald-50 text-emerald-950" : "border-emerald-800 bg-emerald-950/30 text-emerald-200"}`}>
-                <p className="text-xs font-bold">Reproducible Scale Benchmark (Target: &lt; 2,000 ms at 100,000 Records)</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold">{t.benchmarkTitle}</p>
+                  <button
+                    onClick={handleRunLiveBenchmark}
+                    disabled={benchRunning}
+                    className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    <Zap className="h-3 w-3" /> {benchRunning ? "Running..." : t.runLiveBenchBtn}
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   {benchmarkRows.map((row) => (
                     <div key={row.records} className={`rounded border p-2 ${isLight ? "bg-white border-emerald-200" : "bg-slate-900 border-emerald-900"}`}>
@@ -1086,17 +1222,20 @@ export default function HomePage() {
                     </div>
                   ))}
                 </div>
+                {liveBenchResult && (
+                  <pre className="rounded bg-black/10 p-2 font-mono text-[11px] overflow-x-auto">{liveBenchResult}</pre>
+                )}
               </div>
 
               {/* LIVE CONSISTENCY PROOF CHECKER */}
               <div className={`rounded-lg border p-3 space-y-2 ${borderCls}`}>
-                <p className="text-xs font-semibold">RFC 6962 Append-Only Consistency Proof (STH M → STH N)</p>
+                <p className="text-xs font-semibold">{t.consistencyTitle}</p>
                 <div className="flex flex-wrap items-center gap-2">
                   <input value={consFirst} onChange={(e) => setConsFirst(e.target.value)} className={`w-20 ${inputCls}`} placeholder="M" />
                   <span>→</span>
                   <input value={consSecond} onChange={(e) => setConsSecond(e.target.value)} className={`w-20 ${inputCls}`} placeholder="N" />
                   <button onClick={handleCheckConsistency} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">
-                    Verify Consistency Proof
+                    {t.btnVerifyConsistency}
                   </button>
                 </div>
                 {consResult && <pre className="font-mono text-[11px] overflow-x-auto">{consResult}</pre>}
@@ -1105,7 +1244,7 @@ export default function HomePage() {
               {/* CROSS-STATE FEDERATION */}
               {federationAnchor && (
                 <div className={`rounded-lg border p-3 text-xs space-y-1 ${isLight ? "border-blue-200 bg-blue-50 text-blue-950" : "border-blue-900 bg-blue-950/30 text-blue-200"}`}>
-                  <p className="font-semibold">Cross-State Federation Anchor (MH-STATE-LOG ↔ KA-STATE-LOG):</p>
+                  <p className="font-semibold">{t.federationTitle}:</p>
                   <pre className="overflow-x-auto font-mono text-[11px]">{federationAnchor}</pre>
                 </div>
               )}
