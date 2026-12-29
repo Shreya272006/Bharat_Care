@@ -1,39 +1,7 @@
 """Adversarial tests for the Independent Security Monitor and Attack Simulator."""
 
-import os
-import sys
-from pathlib import Path
 from fastapi.testclient import TestClient
-
-os.environ["BTL_DATABASE_URL"] = "sqlite:///./test_btl_monitor.db"
-os.environ["BTL_MONITOR_DB"] = "test_monitor_isolated.db"
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from app.main import app, engine  # noqa: E402
-from app.models import Base  # noqa: E402
-
-
-def setup_module():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    from app import main as app_main
-    from monitor import MonitorStore
-    p = Path("test_monitor_isolated.db")
-    if p.exists():
-        p.unlink()
-    app_main.monitor_store = MonitorStore("test_monitor_isolated.db")
-
-
-def teardown_module():
-    engine.dispose()
-    for f in ("test_btl_monitor.db", "test_monitor_isolated.db"):
-        p = Path(f)
-        if p.exists():
-            try:
-                p.unlink()
-            except PermissionError:
-                pass
-
+from app.main import app
 
 client = TestClient(app)
 

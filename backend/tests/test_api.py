@@ -1,28 +1,7 @@
 """End-to-end API tests for Maker-Checker issuance, v1 -> v2 -> revoked, and verification."""
 
-import os
-import sys
-from pathlib import Path
 from fastapi.testclient import TestClient
-
-os.environ["BTL_DATABASE_URL"] = "sqlite:///./test_btl_api.db"
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from app.main import app, engine  # noqa: E402
-from app.models import Base  # noqa: E402
-
-
-def setup_module():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-
-
-def teardown_module():
-    engine.dispose()
-    db_file = Path("test_btl_api.db")
-    if db_file.exists():
-        db_file.unlink()
-
+from app.main import app
 
 client = TestClient(app)
 
@@ -128,3 +107,27 @@ def test_full_lifecycle_issue_amend_revoke_and_tamper():
         json={"checker_id": "checker@mh-rev.gov.in", "approve": True},
     )
     assert client.post("/api/v1/verify/bundle", json=bundle_v2).json()["verdict"] == "REVOKED"
+
+
+def test_public_endpoints_contain_zero_pii_or_private_keys():
+    res = client.post(
+        "/api/v1/vault/records",
+        json={
+            "department_code": "MH-REV",
+            "citizen_ref": "CIT-SECRET-99",
+            "record_type": "LAND_7_12",
+            "payload": {"owner": "Aarav Deshmukh", "phone": "9876543210", "area_acres": 3.2},
+            "maker_id": "maker@mh-rev.gov.in",
+        },
+    ).json()
+    client.post(
+        f"/api/v1/vault/approvals/{res['approval_id']}/decide",
+        json={"checker_id": "checker@mh-rev.gov.in", "approve": True},
+    )
+
+    for endpoint in ("/api/v1/log/leaves", "/api/v1/log/checkpoint/latest", "/api/v1/keys"):
+        body = client.get(endpoint).text
+        assert "Aarav Deshmukh" not in body
+        assert "9876543210" not in body
+        assert "private_key" not in body
+        assert "privacy_salt" not in body
