@@ -68,6 +68,7 @@ interface VersionHistoryItem {
   version: number;
   status: string;
   leaf_index: number | null;
+  payload?: Record<string, unknown>;
   canonical_digest_hex: string;
   revocation_reason: string | null;
   created_at: string | null;
@@ -280,16 +281,32 @@ export default function HomePage() {
 
   async function handleVerifyOnline() {
     try {
-      const parsed = JSON.parse(verifyInput);
+      const trimmed = verifyInput.trim();
+      let bundleToVerify: Record<string, unknown>;
+      if (trimmed.startsWith("BTL-")) {
+        const bRes = await fetch(`${API_BASE}/api/v1/vault/records/${trimmed}/bundle`);
+        if (!bRes.ok) throw new Error("Not found");
+        bundleToVerify = await bRes.json();
+        setVerifyInput(JSON.stringify(bundleToVerify, null, 2));
+      } else {
+        const parsed = JSON.parse(trimmed);
+        if (parsed.uid && !parsed.payload) {
+          const bRes = await fetch(`${API_BASE}/api/v1/vault/records/${parsed.uid}/bundle?version=${parsed.v || 1}`);
+          bundleToVerify = await bRes.json();
+          setVerifyInput(JSON.stringify(bundleToVerify, null, 2));
+        } else {
+          bundleToVerify = parsed;
+        }
+      }
       const res = await fetch(`${API_BASE}/api/v1/verify/bundle`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed),
+        body: JSON.stringify(bundleToVerify),
       });
       const data = await res.json();
       setVerifyResult({ ...data, mode: "ONLINE" });
     } catch {
-      setErrorBanner("Backend offline — use 'Verify Offline (Browser)' to verify locally with zero network calls!");
+      setErrorBanner("Backend offline or invalid input — use 'Verify Offline (Browser)' for .btlproof.json with zero network calls!");
     }
   }
 
@@ -939,11 +956,11 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* LINKED VERSION HISTORY TIMELINE */}
+            {/* LINKED VERSION HISTORY TIMELINE + FIELD DIFF INSPECTOR */}
             {selectedHistory && (
-              <div className={`${cardCls} space-y-2`}>
+              <div className={`${cardCls} space-y-3`}>
                 <h3 className={`${headingCls} flex items-center gap-2`}>
-                  <History className="h-4 w-4 text-emerald-600" /> Append-Only Version Chain: {selectedHistory.record_uid}
+                  <History className="h-4 w-4 text-emerald-600" /> {t.versionChainTitle}: {selectedHistory.record_uid}
                 </h3>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   {selectedHistory.versions.map((v, idx) => (
@@ -964,6 +981,27 @@ export default function HomePage() {
                     </React.Fragment>
                   ))}
                 </div>
+                {selectedHistory.versions.length >= 2 && selectedHistory.versions[0].payload && selectedHistory.versions[1].payload && (
+                  <div className={`rounded-lg border p-3 text-xs space-y-1 ${isLight ? "border-amber-200 bg-amber-50 text-amber-950" : "border-amber-900 bg-amber-950/30 text-amber-200"}`}>
+                    <p className="font-semibold">Field-by-Field Diff (v1 → v2):</p>
+                    {Array.from(
+                      new Set([
+                        ...Object.keys(selectedHistory.versions[0].payload),
+                        ...Object.keys(selectedHistory.versions[1].payload),
+                      ])
+                    ).map((key) => {
+                      const oldVal = JSON.stringify(selectedHistory.versions[0].payload?.[key]);
+                      const newVal = JSON.stringify(selectedHistory.versions[1].payload?.[key]);
+                      if (oldVal === newVal) return null;
+                      return (
+                        <p key={key} className="font-mono">
+                          <strong>{key}:</strong> <span className="line-through opacity-70">{oldVal}</span> →{" "}
+                          <span className="font-bold text-emerald-700 dark:text-emerald-300">{newVal}</span>
+                        </p>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
