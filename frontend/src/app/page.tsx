@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as ed from "@noble/ed25519";
+import jsQR from "jsqr";
 import { QRCodeSVG } from "qrcode.react";
 import translations from "../i18n/translations.json";
 import {
@@ -24,6 +25,8 @@ import {
   Languages,
   Volume2,
   Zap,
+  Camera,
+  QrCode,
 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -114,6 +117,7 @@ export default function HomePage() {
   // Public Log & Benchmark state
   const [publicLeaves, setPublicLeaves] = useState<Array<{ leaf_index: number; record_uid: string; version: number; leaf_hash_hex: string }>>([]);
   const [latestSth, setLatestSth] = useState<{ tree_size: number; root_hash_hex: string; timestamp_iso: string } | null>(null);
+  const [checkpointHistory, setCheckpointHistory] = useState<Array<{ id: string; tree_size: number; root_hash_hex: string; timestamp_iso: string }>>([]);
   const [federationAnchor, setFederationAnchor] = useState<string>("");
   const [benchmarkRows, setBenchmarkRows] = useState<Array<{ records: number; proof_hashes: number; build_ms: number; proof_gen_ms: number; verify_ms: number }>>([]);
   const [consFirst, setConsFirst] = useState("1");
@@ -121,6 +125,9 @@ export default function HomePage() {
   const [consResult, setConsResult] = useState<string>("");
   const [liveBenchResult, setLiveBenchResult] = useState<string>("");
   const [benchRunning, setBenchRunning] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const qrContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void checkHealthAndLoad();
@@ -492,6 +499,20 @@ export default function HomePage() {
     await refreshPendingAndKeys();
   }
 
+  async function handleResetDemo() {
+    await fetch(`${API_BASE}/api/v1/demo/reset`, { method: "POST" });
+    setDraftInfo(null);
+    setBundleJson("");
+    setParsedBundle(null);
+    setVerifyInput("");
+    setVerifyResult(null);
+    setSelectedHistory(null);
+    setMonitorResult("Demo database and Monitor store reset cleanly.");
+    setDeptStatus("");
+    setErrorBanner("");
+    await Promise.all([loadCitizenRecords(), refreshPendingAndKeys()]);
+  }
+
   async function handleRotateKey() {
     await fetch(`${API_BASE}/api/v1/keys/rotate?department_code=${deptCode}`, { method: "POST" });
     await refreshPendingAndKeys();
@@ -505,19 +526,135 @@ export default function HomePage() {
   async function handleLoadPublicLog() {
     setTab("log");
     try {
-      const [leavesRes, sthRes, fedRes, benchRes] = await Promise.all([
+      const [leavesRes, sthRes, sthsRes, fedRes, benchRes] = await Promise.all([
         fetch(`${API_BASE}/api/v1/log/leaves?limit=25`),
         fetch(`${API_BASE}/api/v1/log/checkpoint/latest`),
+        fetch(`${API_BASE}/api/v1/log/checkpoints?limit=10`),
         fetch(`${API_BASE}/api/v1/federation/anchor`),
         fetch(`${API_BASE}/api/v1/benchmark/results`),
       ]);
       if (leavesRes.ok) setPublicLeaves(await leavesRes.json());
       if (sthRes.ok) setLatestSth(await sthRes.json());
+      if (sthsRes.ok) setCheckpointHistory(await sthsRes.json());
       if (fedRes.ok) setFederationAnchor(JSON.stringify(await fedRes.json(), null, 2));
       if (benchRes.ok) setBenchmarkRows(await benchRes.json());
     } catch {
       // ignore
     }
+  }
+
+  function handleDownloadQrPng() {
+    const svg = qrContainerRef.current?.querySelector("svg");
+    if (!svg) return;
+    const svgData = new XMLSerializer().serializeToString(svg);
+    const img = new Image();
+    const blob = new Blob([svgData], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 240;
+      canvas.height = 240;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, 240, 240);
+        ctx.drawImage(img, 12, 12, 216, 216);
+        const pngUrl = canvas.toDataURL("image/png");
+        const a = document.createElement("a");
+        a.href = pngUrl;
+        a.download = `${draftInfo?.record_uid || "certificate"}-qr.png`;
+        a.click();
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  }
+
+  async function processDecodedQr(data: string) {
+    setVerifyInput(data);
+    setErrorBanner("");
+    try {
+      const parsed = JSON.parse(data);
+      if (parsed.uid) {
+        await loadRecordBundleToVerifier(parsed.uid, parsed.v);
+        const bRes = await fetch(`${API_BASE}/api/v1/vault/records/${parsed.uid}/bundle?version=${parsed.v || 1}`);
+        if (bRes.ok) {
+          const bundle = await bRes.json();
+          const vRes = await fetch(`${API_BASE}/api/v1/verify/bundle`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(bundle),
+          });
+          if (vRes.ok) {
+            setVerifyResult({ ...(await vRes.json()), mode: "ONLINE" });
+          }
+        }
+      }
+    } catch {
+      // raw string/full JSON already placed in verifyInput
+    }
+  }
+
+  async function startCameraQrScan() {
+    setCameraOpen(true);
+    setErrorBanner("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      const scanFrame = () => {
+        const video = videoRef.current;
+        if (!video || video.readyState !== video.HAVE_ENOUGH_DATA) {
+          if (stream.active) requestAnimationFrame(scanFrame);
+          return;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = jsQR(imgData.data, imgData.width, imgData.height);
+          if (code?.data) {
+            stream.getTracks().forEach((tr) => tr.stop());
+            setCameraOpen(false);
+            void processDecodedQr(code.data);
+            return;
+          }
+        }
+        if (stream.active) requestAnimationFrame(scanFrame);
+      };
+      requestAnimationFrame(scanFrame);
+    } catch {
+      setCameraOpen(false);
+      setErrorBanner("Camera access denied or unavailable — use 'Scan QR Image' to upload a QR photo.");
+    }
+  }
+
+  function handleQrImageUpload(file: File) {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imageData.data, imageData.width, imageData.height);
+        if (code?.data) {
+          void processDecodedQr(code.data);
+        } else {
+          setErrorBanner("No QR code detected in the uploaded image.");
+        }
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
   }
 
   function handleSimulateTamperInVerifier() {
@@ -903,9 +1040,15 @@ export default function HomePage() {
                     <p className="font-mono text-[11px] truncate">
                       <strong>Leaf #{String(parsedBundle.leaf_index)}</strong> · Root: {String(parsedBundle.root_hash_hex || "").slice(0, 14)}...
                     </p>
+                    <button
+                      onClick={handleDownloadQrPng}
+                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white mt-1"
+                    >
+                      <QrCode className="h-3 w-3" /> Download QR PNG
+                    </button>
                   </div>
-                  <div className="bg-white p-1.5 rounded shrink-0">
-                    <QRCodeSVG value={qrPayload} size={76} />
+                  <div ref={qrContainerRef} className="bg-white p-1.5 rounded shrink-0">
+                    <QRCodeSVG value={qrPayload} size={80} />
                   </div>
                 </div>
               )}
@@ -1058,7 +1201,49 @@ export default function HomePage() {
                     }}
                   />
                 </label>
+                <label
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2.5 text-xs sm:text-sm font-medium ${
+                    isLight ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-100" : "border-slate-700 bg-slate-800 text-slate-200"
+                  }`}
+                >
+                  <Upload className="h-4 w-4" /> Scan QR Image
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleQrImageUpload(file);
+                    }}
+                  />
+                </label>
+                <button
+                  onClick={startCameraQrScan}
+                  className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-xs sm:text-sm font-medium ${
+                    isLight ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-100" : "border-slate-700 bg-slate-800 text-slate-200"
+                  }`}
+                >
+                  <Camera className="h-4 w-4" /> Camera QR
+                </button>
               </div>
+              {cameraOpen && (
+                <div className="rounded-lg border border-emerald-500 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span>Point camera at certificate QR code...</span>
+                    <button
+                      onClick={() => {
+                        const stream = videoRef.current?.srcObject as MediaStream | null;
+                        stream?.getTracks().forEach((tr) => tr.stop());
+                        setCameraOpen(false);
+                      }}
+                      className="text-rose-600 font-bold"
+                    >
+                      Close Camera
+                    </button>
+                  </div>
+                  <video ref={videoRef} className="w-full max-w-xs rounded bg-black" muted playsInline />
+                </div>
+              )}
 
               {verifyResult && (
                 <div
@@ -1169,6 +1354,12 @@ export default function HomePage() {
                   className="rounded-lg bg-purple-700 px-3.5 py-2 text-xs sm:text-sm font-semibold"
                 >
                   Post-Revoke Key Forgery
+                </button>
+                <button
+                  onClick={handleResetDemo}
+                  className="rounded-lg bg-slate-700 px-3.5 py-2 text-xs sm:text-sm font-semibold"
+                >
+                  Reset Demo
                 </button>
               </div>
               <pre
@@ -1284,6 +1475,21 @@ export default function HomePage() {
                 <div className={`rounded-lg border p-3 text-xs space-y-1 ${isLight ? "border-blue-200 bg-blue-50 text-blue-950" : "border-blue-900 bg-blue-950/30 text-blue-200"}`}>
                   <p className="font-semibold">{t.federationTitle}:</p>
                   <pre className="overflow-x-auto font-mono text-[11px]">{federationAnchor}</pre>
+                </div>
+              )}
+
+              {/* STH CHECKPOINT HISTORY */}
+              {checkpointHistory.length > 0 && (
+                <div className={`rounded-lg border p-3 space-y-2 ${borderCls}`}>
+                  <p className="text-xs font-semibold">Signed Tree Head (STH) Checkpoint History (Latest 10)</p>
+                  <div className="space-y-1 max-h-40 overflow-y-auto text-[11px] font-mono">
+                    {checkpointHistory.map((c) => (
+                      <div key={c.id} className={`flex flex-wrap items-center justify-between gap-2 border-b pb-1 ${borderCls}`}>
+                        <span>Tree Size: <strong>{c.tree_size}</strong> · Root: {c.root_hash_hex.slice(0, 16)}...</span>
+                        <span className={subTextCls}>{c.timestamp_iso}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

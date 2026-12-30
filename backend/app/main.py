@@ -137,6 +137,21 @@ def api_latest_checkpoint(db: Session = Depends(get_db)):
     }
 
 
+@app.get("/api/v1/log/checkpoints")
+def api_list_checkpoints(limit: int = 20, db: Session = Depends(get_db)):
+    sths = db.query(SignedCheckpoint).order_by(SignedCheckpoint.created_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": s.id,
+            "log_id": s.log_id,
+            "tree_size": s.tree_size,
+            "root_hash_hex": s.root_hash_hex,
+            "timestamp_iso": s.timestamp_iso,
+        }
+        for s in sths
+    ]
+
+
 @app.get("/api/v1/log/proof/consistency")
 def api_consistency_proof(first: int, second: int, db: Session = Depends(get_db)):
     tree = _load_merkle_tree(db)
@@ -441,3 +456,15 @@ def api_demo_seed(db: Session = Depends(get_db)):
         decide_approval(db, app_req.id, f"checker@{dept.lower()}.gov.in", True)
         created.append(rec.record_uid)
     return {"seeded": created}
+
+
+@app.post("/api/v1/demo/reset")
+def api_demo_reset(db: Session = Depends(get_db)):
+    """Reset database tables and isolated MonitorStore for clean repeated demos."""
+    db.close()
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    with monitor_store._conn() as conn:
+        conn.execute("DELETE FROM monitor_checkpoints")
+        conn.execute("DELETE FROM monitor_audit_runs")
+    return {"status": "reset_complete"}
