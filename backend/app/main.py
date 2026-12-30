@@ -137,6 +137,21 @@ def api_latest_checkpoint(db: Session = Depends(get_db)):
     }
 
 
+@app.get("/api/v1/log/checkpoints")
+def api_list_checkpoints(limit: int = 20, db: Session = Depends(get_db)):
+    sths = db.query(SignedCheckpoint).order_by(SignedCheckpoint.created_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": s.id,
+            "log_id": s.log_id,
+            "tree_size": s.tree_size,
+            "root_hash_hex": s.root_hash_hex,
+            "timestamp_iso": s.timestamp_iso,
+        }
+        for s in sths
+    ]
+
+
 @app.get("/api/v1/log/proof/consistency")
 def api_consistency_proof(first: int, second: int, db: Session = Depends(get_db)):
     tree = _load_merkle_tree(db)
