@@ -499,6 +499,20 @@ export default function HomePage() {
     await refreshPendingAndKeys();
   }
 
+  async function handleResetDemo() {
+    await fetch(`${API_BASE}/api/v1/demo/reset`, { method: "POST" });
+    setDraftInfo(null);
+    setBundleJson("");
+    setParsedBundle(null);
+    setVerifyInput("");
+    setVerifyResult(null);
+    setSelectedHistory(null);
+    setMonitorResult("Demo database and Monitor store reset cleanly.");
+    setDeptStatus("");
+    setErrorBanner("");
+    await Promise.all([loadCitizenRecords(), refreshPendingAndKeys()]);
+  }
+
   async function handleRotateKey() {
     await fetch(`${API_BASE}/api/v1/keys/rotate?department_code=${deptCode}`, { method: "POST" });
     await refreshPendingAndKeys();
@@ -1340,6 +1354,12 @@ export default function HomePage() {
                   className="rounded-lg bg-purple-700 px-3.5 py-2 text-xs sm:text-sm font-semibold"
                 >
                   Post-Revoke Key Forgery
+                </button>
+                <button
+                  onClick={handleResetDemo}
+                  className="rounded-lg bg-slate-700 px-3.5 py-2 text-xs sm:text-sm font-semibold"
+                >
+                  Reset Demo
                 </button>
               </div>
               <pre
