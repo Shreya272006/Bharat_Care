@@ -456,3 +456,15 @@ def api_demo_seed(db: Session = Depends(get_db)):
         decide_approval(db, app_req.id, f"checker@{dept.lower()}.gov.in", True)
         created.append(rec.record_uid)
     return {"seeded": created}
+
+
+@app.post("/api/v1/demo/reset")
+def api_demo_reset(db: Session = Depends(get_db)):
+    """Reset database tables and isolated MonitorStore for clean repeated demos."""
+    db.close()
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    with monitor_store._conn() as conn:
+        conn.execute("DELETE FROM monitor_checkpoints")
+        conn.execute("DELETE FROM monitor_audit_runs")
+    return {"status": "reset_complete"}

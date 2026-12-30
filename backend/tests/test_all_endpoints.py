@@ -41,3 +41,7 @@ def test_every_api_endpoint_works():
     # Monitor status & run
     assert client.post("/api/v1/monitor/run").json()["status"] == "PASS"
     assert client.get("/api/v1/monitor/status").json()["status"] == "PASS"
+
+    # Demo reset clears records cleanly
+    assert client.post("/api/v1/demo/reset").json()["status"] == "reset_complete"
+    assert client.get("/api/v1/vault/records").json() == []
