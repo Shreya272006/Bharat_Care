@@ -12,7 +12,7 @@
 ## Key Capabilities Implemented (Round 2 Prototype)
 - **RFC 6962 / 9162 Merkle Transparency Log:** Domain-separated SHA-256 (`0x00` leaf, `0x01` node), separated Ed25519 Issuer & Log Operator keys, $O(\log_2 N)$ inclusion & consistency proofs, zero PII on the public log.
 - **JCS-Style Canonical JSON (Subset):** Deterministic sorted-key UTF-8 serialization (`json.dumps(..., sort_keys=True, separators=(",", ":"), allow_nan=False)`) shared identically between Python and browser TypeScript.
-- **5 Simulated Profiles & Maker-Checker Workflow:** `Maker (Clerk)`, `Checker (Officer)`, `Dept Admin (Keys)`, `Citizen (User)`, and `Independent Auditor` across 6 simulated departments (`MH-REV`, `MH-MUN`, `MH-RTI`, `MH-EDU`, `MH-TRP`, `MH-LIC`), enforcing `maker_id != checker_id`.
+- **5 Role Profiles, Signed Tokens & Maker-Checker Workflow:** `Maker (Clerk)`, `Checker (Officer)`, `Dept Admin (Keys)`, `Citizen (User)`, and `Independent Auditor` across 6 simulated departments (`MH-REV`, `MH-MUN`, `MH-RTI`, `MH-EDU`, `MH-TRP`, `MH-LIC`), enforcing HMAC-SHA256 `X-BTL-Token` RBAC, `maker_id != checker_id`, and cold-start auto-seeding.
 - **True Browser Offline Verifier (`@noble/ed25519` + WebCrypto):** Verifies SHA-256 salted commitment, Ed25519 Issuer & STH signatures, and RFC 6962 Merkle inclusion locally with zero network calls, displaying explicit Honest Scope limits.
 - **Multilingual Citizen Experience (`EN / हिं / मरा`) + Voice Accessibility:** Instant static JSON i18n (`frontend/src/i18n/translations.json`) + optional local Kokoro TTS (`http://127.0.0.1:8001/tts`) with browser Web Speech fallback.
 - **QR Certificates, W3C VC & Linked Version Chain:** Printable certificate with scannable QR code, `.btlproof.json` & W3C Verifiable Credential export, and `v1 -> v2 -> revoked` history with field-by-field diff inspector.
@@ -27,7 +27,7 @@
 | :--- | :--- | :--- |
 | **Database** | SQLite locally by default (`bharat_trust_log.db`) or PostgreSQL 16 via `docker compose up`; Monitor uses an isolated SQLite checkpoint DB | Full 18-table partitioned PostgreSQL (`vault` vs `public_log` schemas, see `docs/architecture/DATABASE_SCHEMA.md`) |
 | **Key Custody** | Dev Ed25519 keys generated on bootstrap/rotation and stored in DB (`dev custody`) | Hardware Security Module (HSM) / Cloud KMS signing keys; zero plaintext private keys in DB |
-| **Authentication / RBAC** | Simulated 5-role UI switcher + server-side `maker_id != checker_id` enforcement | OAuth2 / OIDC / e-Pramaan SSO + hardware MFA per department officer |
+| **Authentication / RBAC** | Signed HMAC-SHA256 `X-BTL-Token` per role (`401`/`403` enforced) + `maker_id != checker_id` | OAuth2 / OIDC / e-Pramaan SSO + hardware MFA per department officer |
 | **Witnessing** | Single Independent Monitor process + simulated Cross-State Federation anchor | Multi-organization witness network (NIC, CAG, State Information Commissions, civil society) |
 | **Datasets** | 100% synthetic multi-department records (`docs/DATA_SOURCES.md`) | Real department integrations after DPDP Act privacy & legal audit |
 
@@ -70,9 +70,14 @@ Open `http://localhost:3000` (mobile-first responsive, Light/Dark theme, `EN / �
 docker compose up --build
 ```
 
-### 4. Run Automated Tests (10/10 Passing)
+### 4. Run Automated Tests (13/13 Passing)
 ```bash
 python -m pytest backend/tests/ -v
+```
+
+### 5. One-Command End-to-End Demo Script
+```bash
+python scripts/run_demo.py
 ```
 
 ---
