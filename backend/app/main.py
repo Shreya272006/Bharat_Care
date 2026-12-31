@@ -1,5 +1,6 @@
 """FastAPI application for Bharat Trust Log."""
 
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -51,8 +52,38 @@ engine = create_engine(DATABASE_URL, connect_args=connect_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base.metadata.create_all(bind=engine)
 
+def _seed_six_departments(db: Session):
+    samples = [
+        ("MH-REV", "CIT-101", "LAND_7_12", {"survey_no": "42/1", "area_acres": 2.0, "owner": "Ramesh Patil"}),
+        ("MH-MUN", "CIT-102", "BIRTH_CERT", {"reg_no": "PUN-2026-881", "ward": "Shivajinagar"}),
+        ("MH-RTI", "CIT-103", "RTI_REPLY", {"rti_id": "RTI-MH-904", "status": "DISCLOSED"}),
+        ("MH-EDU", "CIT-104", "DEGREE_CERT", {"roll_no": "TE-COMP-44", "university": "SPPU Pune"}),
+        ("MH-TRP", "CIT-105", "DRIVING_LIC", {"dl_no": "MH14-2026-7712", "class": "LMV"}),
+        ("MH-LIC", "CIT-106", "TRADE_LIC", {"shop_id": "TRD-2026-310", "zone": "Pimpri"}),
+    ]
+    created = []
+    for dept, cit, rtype, payload in samples:
+        rec, ver, app_req = create_draft_record(db, dept, cit, rtype, payload, f"maker@{dept.lower()}.gov.in")
+        decide_approval(db, app_req.id, f"checker@{dept.lower()}.gov.in", True)
+        created.append(rec.record_uid)
+    return created
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Auto-seed 6 synthetic departments on cold startup if DB is empty (e.g. Render free tier)."""
+    db = SessionLocal()
+    try:
+        if db.query(Record).count() == 0:
+            _seed_six_departments(db)
+            run_audit(db, monitor_store)
+    finally:
+        db.close()
+    yield
+
+
 cors_origins = [o.strip() for o in os.getenv("BTL_CORS_ORIGINS", "*").split(",") if o.strip()]
-app = FastAPI(title="Bharat Trust Log API", version="0.1.0")
+app = FastAPI(title="Bharat Trust Log API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -486,20 +517,7 @@ def api_cross_state_anchor(db: Session = Depends(get_db)):
 
 @app.post("/api/v1/demo/seed")
 def api_demo_seed(db: Session = Depends(get_db)):
-    samples = [
-        ("MH-REV", "CIT-101", "LAND_7_12", {"survey_no": "42/1", "area_acres": 2.0, "owner": "Ramesh Patil"}),
-        ("MH-MUN", "CIT-102", "BIRTH_CERT", {"reg_no": "PUN-2026-881", "ward": "Shivajinagar"}),
-        ("MH-RTI", "CIT-103", "RTI_REPLY", {"rti_id": "RTI-MH-904", "status": "DISCLOSED"}),
-        ("MH-EDU", "CIT-104", "DEGREE_CERT", {"roll_no": "TE-COMP-44", "university": "SPPU Pune"}),
-        ("MH-TRP", "CIT-105", "DRIVING_LIC", {"dl_no": "MH14-2026-7712", "class": "LMV"}),
-        ("MH-LIC", "CIT-106", "TRADE_LIC", {"shop_id": "TRD-2026-310", "zone": "Pimpri"}),
-    ]
-    created = []
-    for dept, cit, rtype, payload in samples:
-        rec, ver, app_req = create_draft_record(db, dept, cit, rtype, payload, f"maker@{dept.lower()}.gov.in")
-        decide_approval(db, app_req.id, f"checker@{dept.lower()}.gov.in", True)
-        created.append(rec.record_uid)
-    return {"seeded": created}
+    return {"seeded": _seed_six_departments(db)}
 
 
 @app.post("/api/v1/demo/reset")

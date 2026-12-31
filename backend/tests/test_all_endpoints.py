@@ -45,3 +45,10 @@ def test_every_api_endpoint_works():
     # Demo reset clears records cleanly
     assert client.post("/api/v1/demo/reset").json()["status"] == "reset_complete"
     assert client.get("/api/v1/vault/records").json() == []
+
+
+def test_lifespan_autoseeds_empty_db():
+    with TestClient(app) as live_client:
+        recs = live_client.get("/api/v1/vault/records").json()
+        assert len(recs) == 6
+        assert live_client.get("/api/v1/monitor/status").json()["status"] == "PASS"
