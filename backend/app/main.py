@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from .auth import issue_role_token, require_roles, verify_role_token
 from .models import ApprovalRequest, AuditEvent, Base, IssuerKey, LogLeaf, LogOperatorKey, Record, RecordVersion, SignedCheckpoint
 from .schemas import (
     AmendRecordRequest,
@@ -74,8 +75,28 @@ def health():
     return {"status": "ok"}
 
 
+@app.post("/api/v1/auth/token")
+def api_issue_token(actor_id: str, role: str):
+    try:
+        token = issue_role_token(actor_id, role)
+        return {"token": token, "actor_id": actor_id, "role": role.upper()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/v1/auth/me")
+def api_auth_me(claims=Depends(require_roles("MAKER", "CHECKER", "ADMIN", "CITIZEN", "AUDITOR"))):
+    if not claims:
+        return {"authenticated": False, "role": "ANONYMOUS"}
+    return {"authenticated": True, "actor_id": claims["sub"], "role": claims["role"]}
+
+
 @app.post("/api/v1/vault/records")
-def api_create_record(req: CreateRecordRequest, db: Session = Depends(get_db)):
+def api_create_record(
+    req: CreateRecordRequest,
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("MAKER", "ADMIN")),
+):
     rec, ver, app_req = create_draft_record(
         db, req.department_code, req.citizen_ref, req.record_type, req.payload, req.maker_id
     )
@@ -88,7 +109,12 @@ def api_create_record(req: CreateRecordRequest, db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/vault/records/{record_uid}/amend")
-def api_amend_record(record_uid: str, req: AmendRecordRequest, db: Session = Depends(get_db)):
+def api_amend_record(
+    record_uid: str,
+    req: AmendRecordRequest,
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("MAKER", "ADMIN")),
+):
     try:
         rec, ver, app_req = propose_amendment(db, record_uid, req.payload, req.maker_id, req.notes)
         return {"record_uid": rec.record_uid, "version": ver.version, "approval_id": app_req.id}
@@ -97,7 +123,12 @@ def api_amend_record(record_uid: str, req: AmendRecordRequest, db: Session = Dep
 
 
 @app.post("/api/v1/vault/records/{record_uid}/revoke")
-def api_revoke_record(record_uid: str, req: RevokeRecordRequest, db: Session = Depends(get_db)):
+def api_revoke_record(
+    record_uid: str,
+    req: RevokeRecordRequest,
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("MAKER", "ADMIN")),
+):
     try:
         rec, ver, app_req = propose_revocation(db, record_uid, req.maker_id, req.reason)
         return {"record_uid": rec.record_uid, "version": ver.version, "approval_id": app_req.id}
@@ -107,7 +138,10 @@ def api_revoke_record(record_uid: str, req: RevokeRecordRequest, db: Session = D
 
 @app.post("/api/v1/vault/approvals/{approval_id}/decide", response_model=ApprovalResponse)
 def api_decide_approval(
-    approval_id: str, req: DecideApprovalRequest, db: Session = Depends(get_db)
+    approval_id: str,
+    req: DecideApprovalRequest,
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("CHECKER", "ADMIN")),
 ):
     try:
         return decide_approval(db, approval_id, req.checker_id, req.approve, req.notes)
@@ -191,6 +225,7 @@ def api_simulate_attack(
     new_value: Optional[str] = None,
     leaf_index: Optional[int] = None,
     db: Session = Depends(get_db),
+    _auth=Depends(require_roles("ADMIN", "AUDITOR")),
 ):
     try:
         if attack_type == "MODIFY_RECORD":
@@ -238,7 +273,11 @@ def api_list_keys(db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/keys/rotate")
-def api_rotate_key(department_code: str = "MH-REV", db: Session = Depends(get_db)):
+def api_rotate_key(
+    department_code: str = "MH-REV",
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("ADMIN")),
+):
     active = db.query(IssuerKey).filter_by(department_code=department_code, status="ACTIVE").all()
     for k in active:
         k.status = "ROTATED"
@@ -256,7 +295,11 @@ def api_rotate_key(department_code: str = "MH-REV", db: Session = Depends(get_db
 
 
 @app.post("/api/v1/keys/{key_id}/revoke")
-def api_revoke_key(key_id: str, db: Session = Depends(get_db)):
+def api_revoke_key(
+    key_id: str,
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("ADMIN")),
+):
     k = db.query(IssuerKey).filter_by(id=key_id).first()
     if not k:
         raise HTTPException(status_code=404, detail="Key not found")

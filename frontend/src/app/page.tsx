@@ -79,6 +79,7 @@ interface VersionHistoryItem {
 
 export default function HomePage() {
   const [role, setRole] = useState<Role>("MAKER");
+  const [roleToken, setRoleToken] = useState<string>("");
   const [tab, setTab] = useState<"dept" | "citizen" | "monitor" | "log">("dept");
   const [lang, setLang] = useState<"en" | "hi" | "mr">("en");
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -129,8 +130,31 @@ export default function HomePage() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
 
+  async function fetchRoleToken(targetRole: Role) {
+    try {
+      const profile = ROLE_PROFILES[targetRole];
+      const res = await fetch(
+        `${API_BASE}/api/v1/auth/token?actor_id=${encodeURIComponent(profile.user)}&role=${targetRole}`,
+        { method: "POST" }
+      );
+      if (res.ok) {
+        const d = await res.json();
+        setRoleToken(d.token || "");
+      }
+    } catch {
+      // ignore if offline
+    }
+  }
+
+  function authHeaders(extra?: Record<string, string>): Record<string, string> {
+    const h: Record<string, string> = { ...(extra || {}) };
+    if (roleToken) h["X-BTL-Token"] = roleToken;
+    return h;
+  }
+
   useEffect(() => {
     void checkHealthAndLoad();
+    void fetchRoleToken("MAKER");
   }, []);
 
   async function checkHealthAndLoad() {
@@ -376,10 +400,11 @@ export default function HomePage() {
 
   async function handleSubmitDraftOnly() {
     try {
+      setErrorBanner("");
       setDeptStatus("Submitting Maker draft to Checker queue...");
       const res1 = await fetch(`${API_BASE}/api/v1/vault/records`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           department_code: deptCode,
           citizen_ref: citizenRef,
@@ -388,6 +413,11 @@ export default function HomePage() {
           maker_id: ROLE_PROFILES.MAKER.user,
         }),
       });
+      if (!res1.ok) {
+        const err = await res1.json().catch(() => ({ detail: "Unauthorized" }));
+        setErrorBanner(`RBAC Blocked (${res1.status}): ${err.detail}`);
+        return;
+      }
       const d1 = await res1.json();
       setDraftInfo({ record_uid: d1.record_uid, approval_id: d1.approval_id });
       setDeptStatus(`Draft ${d1.record_uid} queued for Checker Officer approval.`);
@@ -398,11 +428,17 @@ export default function HomePage() {
   }
 
   async function handleCheckerApprove(approvalId: string, recordUid: string) {
-    await fetch(`${API_BASE}/api/v1/vault/approvals/${approvalId}/decide`, {
+    setErrorBanner("");
+    const res = await fetch(`${API_BASE}/api/v1/vault/approvals/${approvalId}/decide`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ checker_id: ROLE_PROFILES.CHECKER.user, approve: true }),
     });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Unauthorized" }));
+      setErrorBanner(`RBAC Blocked (${res.status}): ${err.detail} — Switch profile to Checker (Officer) first!`);
+      return;
+    }
     await loadRecordBundleToVerifier(recordUid);
     await Promise.all([loadCitizenRecords(), refreshPendingAndKeys()]);
     setDeptStatus(`Checker Officer approved ${recordUid} & committed to RFC 6962 Merkle Log.`);
@@ -514,12 +550,30 @@ export default function HomePage() {
   }
 
   async function handleRotateKey() {
-    await fetch(`${API_BASE}/api/v1/keys/rotate?department_code=${deptCode}`, { method: "POST" });
+    setErrorBanner("");
+    const res = await fetch(`${API_BASE}/api/v1/keys/rotate?department_code=${deptCode}`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Unauthorized" }));
+      setErrorBanner(`RBAC Blocked (${res.status}): ${err.detail} — Switch profile to Dept Admin (Keys)!`);
+      return;
+    }
     await refreshPendingAndKeys();
   }
 
   async function handleRevokeKey(keyId: string) {
-    await fetch(`${API_BASE}/api/v1/keys/${keyId}/revoke`, { method: "POST" });
+    setErrorBanner("");
+    const res = await fetch(`${API_BASE}/api/v1/keys/${keyId}/revoke`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Unauthorized" }));
+      setErrorBanner(`RBAC Blocked (${res.status}): ${err.detail} — Switch profile to Dept Admin (Keys)!`);
+      return;
+    }
     await refreshPendingAndKeys();
   }
 
@@ -832,6 +886,8 @@ export default function HomePage() {
                 const nextRole = e.target.value as Role;
                 setRole(nextRole);
                 setTab(ROLE_PROFILES[nextRole].defaultTab);
+                setErrorBanner("");
+                void fetchRoleToken(nextRole);
                 void refreshPendingAndKeys();
               }}
               className={`w-full sm:w-auto rounded-lg px-3 py-2 text-xs sm:text-sm font-medium border ${
