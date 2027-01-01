@@ -549,6 +549,15 @@ export default function HomePage() {
     await Promise.all([loadCitizenRecords(), refreshPendingAndKeys()]);
   }
 
+  async function handleRunFullStory() {
+    setMonitorResult("Running full 6-step GW-4 demo story...");
+    const res = await fetch(`${API_BASE}/api/v1/demo/full-story`, { method: "POST" });
+    if (res.ok) {
+      setMonitorResult(JSON.stringify(await res.json(), null, 2));
+      await Promise.all([loadCitizenRecords(), refreshPendingAndKeys()]);
+    }
+  }
+
   async function handleRotateKey() {
     setErrorBanner("");
     const res = await fetch(`${API_BASE}/api/v1/keys/rotate?department_code=${deptCode}`, {
@@ -1416,6 +1425,12 @@ export default function HomePage() {
                   className="rounded-lg bg-slate-700 px-3.5 py-2 text-xs sm:text-sm font-semibold"
                 >
                   Reset Demo
+                </button>
+                <button
+                  onClick={handleRunFullStory}
+                  className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs sm:text-sm font-semibold"
+                >
+                  Run Full GW-4 Demo
                 </button>
               </div>
               <pre
