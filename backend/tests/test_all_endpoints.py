@@ -52,3 +52,18 @@ def test_lifespan_autoseeds_empty_db():
         recs = live_client.get("/api/v1/vault/records").json()
         assert len(recs) == 6
         assert live_client.get("/api/v1/monitor/status").json()["status"] == "PASS"
+
+
+def test_full_demo_story_endpoint():
+    res = client.post("/api/v1/demo/full-story")
+    assert res.status_code == 200
+    d = res.json()
+    assert d["step_1_seeded_departments"] == 6
+    assert d["step_2_v1_initial_verify"] == "VALID"
+    assert d["step_3_v1_after_v2_amend"] == "SUPERSEDED"
+    assert d["step_4_clean_monitor"] == "PASS"
+    assert d["step_5_attack_detection"]["status"] == "TAMPER_DETECTED"
+    assert "SQL_TAMPER_DETECTED" in d["step_5_attack_detection"]["detected_types"]
+    assert "BACKDATE_DETECTED" in d["step_5_attack_detection"]["detected_types"]
+    assert "SPLIT_VIEW_FORK" in d["step_5_attack_detection"]["detected_types"]
+    assert d["step_6_post_revocation_forgery"] == "KEY_REVOKED"
