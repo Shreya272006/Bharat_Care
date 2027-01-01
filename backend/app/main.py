@@ -520,6 +520,54 @@ def api_demo_seed(db: Session = Depends(get_db)):
     return {"seeded": _seed_six_departments(db)}
 
 
+@app.post("/api/v1/demo/full-story")
+def api_demo_full_story(db: Session = Depends(get_db)):
+    """Execute the complete GW-4 demo story in one repeatable call (resets, seeds, verifies, amends, attacks, detects)."""
+    db.close()
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    with monitor_store._conn() as conn:
+        conn.execute("DELETE FROM monitor_checkpoints")
+        conn.execute("DELETE FROM monitor_audit_runs")
+
+    s = SessionLocal()
+    try:
+        seeded = _seed_six_departments(s)
+        uid = seeded[0]
+        b1 = export_bundle(s, uid, 1)
+        v1_verdict = verify_bundle(s, b1)["verdict"]
+
+        _, _, amend_req = propose_amendment(
+            s, uid, {"survey_no": "42/1", "area_acres": 2.5, "owner": "Ramesh Patil"}, "maker@mh-rev.gov.in", "Survey update"
+        )
+        decide_approval(s, amend_req.id, "checker@mh-rev.gov.in", True)
+        v1_after_amend = verify_bundle(s, b1)["verdict"]
+
+        clean_audit = run_audit(s, monitor_store)
+        simulate_modify_record(s, uid, "area_acres", 5.0)
+        simulate_backdate_record(s, uid)
+        simulate_split_view_fork(s)
+        tamper_audit = run_audit(s, monitor_store)
+
+        forge = simulate_forged_post_revocation(s)
+        fb = export_bundle(s, forge["forged_record_uid"], 1)
+        forge_verdict = verify_bundle(s, fb)["verdict"]
+
+        return {
+            "step_1_seeded_departments": len(seeded),
+            "step_2_v1_initial_verify": v1_verdict,
+            "step_3_v1_after_v2_amend": v1_after_amend,
+            "step_4_clean_monitor": clean_audit["status"],
+            "step_5_attack_detection": {
+                "status": tamper_audit["status"],
+                "detected_types": sorted({f["type"] for f in tamper_audit["findings"]}),
+            },
+            "step_6_post_revocation_forgery": forge_verdict,
+        }
+    finally:
+        s.close()
+
+
 @app.post("/api/v1/demo/reset")
 def api_demo_reset(db: Session = Depends(get_db)):
     """Reset database tables and isolated MonitorStore for clean repeated demos."""
