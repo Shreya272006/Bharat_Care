@@ -17,11 +17,17 @@ from .models import ApprovalRequest, AuditEvent, Base, IssuerKey, LogLeaf, LogOp
 from .schemas import (
     AmendRecordRequest,
     ApprovalResponse,
+    BatchIssueRequest,
     CreateRecordRequest,
     DecideApprovalRequest,
     RevokeRecordRequest,
     VerifyBundleRequest,
     VerifyBundleResponse,
+)
+from .witness import (
+    batch_issue_records,
+    cosign_latest_checkpoint,
+    get_witness_network_status,
 )
 from .service import (
     _load_merkle_tree,
@@ -513,6 +519,38 @@ def api_cross_state_anchor(db: Session = Depends(get_db)):
         "witness_public_key_hex": ka_kp.public_key_hex,
         "witness_signature_hex": ka_sig,
     }
+
+
+@app.post("/api/v1/vault/batch-issue")
+def api_batch_issue(
+    req: BatchIssueRequest,
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("CHECKER", "ADMIN")),
+):
+    """Seal N government records in 1 atomic Merkle tree update + 1 Witness-Quorum STH."""
+    try:
+        items = [item.model_dump() for item in req.items]
+        return batch_issue_records(db, req.department_code, req.maker_id, req.checker_id, items)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/v1/witnesses/status")
+def api_witness_status(db: Session = Depends(get_db)):
+    """C2SP tlog-witness quorum status and independent witness public keys (Zero PII)."""
+    return get_witness_network_status(db)
+
+
+@app.post("/api/v1/witnesses/cosign")
+def api_witness_cosign(
+    db: Session = Depends(get_db),
+    _auth=Depends(require_roles("ADMIN", "AUDITOR")),
+):
+    """Trigger independent consistency-checked quorum cosigning on the latest checkpoint."""
+    try:
+        return cosign_latest_checkpoint(db)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.post("/api/v1/demo/seed")

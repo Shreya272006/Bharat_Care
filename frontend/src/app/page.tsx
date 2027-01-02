@@ -126,6 +126,22 @@ export default function HomePage() {
   const [consResult, setConsResult] = useState<string>("");
   const [liveBenchResult, setLiveBenchResult] = useState<string>("");
   const [benchRunning, setBenchRunning] = useState(false);
+  const [witnessStatus, setWitnessStatus] = useState<{
+    quorum_required: number;
+    total_witnesses: number;
+    latest_tree_size: number;
+    latest_cosignature_count: number;
+    quorum_met: boolean;
+    witnesses: Array<{
+      witness_id: string;
+      display_name: string;
+      public_key_hex: string;
+      last_tree_size: number;
+      status: string;
+    }>;
+  } | null>(null);
+  const [batchSealResult, setBatchSealResult] = useState<string>("");
+  const [batchRunning, setBatchRunning] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
@@ -290,19 +306,52 @@ export default function HomePage() {
       }
 
       const merkleOk = sn === 0 && bytesToHex(r) === b.root_hash_hex;
-      const allOk = issuerSigOk && sthSigOk && merkleOk;
+
+      // 4. Verify C2SP-style Witness Quorum Cosignatures offline (when attached to bundle)
+      let witnessOk = true;
+      let hasWitnesses = false;
+      if (Array.isArray(b.witness_cosignatures) && b.witness_cosignatures.length > 0) {
+        hasWitnesses = true;
+        const verifiedWids = new Set<string>();
+        for (const cs of b.witness_cosignatures) {
+          if (
+            cs?.witness_id &&
+            cs?.witness_public_key_hex &&
+            cs?.signature_hex &&
+            cs?.cosigned_at_iso &&
+            Number(cs.tree_size) === Number(b.tree_size) &&
+            cs.root_hash_hex === b.root_hash_hex
+          ) {
+            const wMsg = enc.encode(
+              `WITNESS|${cs.witness_id}|${cp?.log_id || "btl-incursion-2027"}|${b.tree_size}|${b.root_hash_hex}|${cs.cosigned_at_iso}`
+            );
+            const okW = await ed.verifyAsync(
+              hexToBytes(cs.signature_hex),
+              wMsg,
+              hexToBytes(cs.witness_public_key_hex)
+            );
+            if (okW) verifiedWids.add(String(cs.witness_id));
+          }
+        }
+        witnessOk = verifiedWids.size >= 2;
+      }
+
+      const allOk = issuerSigOk && sthSigOk && merkleOk && witnessOk;
 
       setVerifyResult({
         verdict: allOk ? "VALID" : "TAMPERED",
         mode: "OFFLINE",
         message: allOk
-          ? "Verified 100% OFFLINE in browser (WebCrypto SHA-256 + Ed25519 Signatures + RFC 6962 Inclusion Proof)."
-          : "Offline cryptographic verification failed: payload, signature, or Merkle proof was altered.",
+          ? hasWitnesses
+            ? "Verified 100% OFFLINE in browser (SHA-256 + Ed25519 Issuer & STH + RFC 6962 Proof + Multi-Witness Quorum)."
+            : "Verified 100% OFFLINE in browser (WebCrypto SHA-256 + Ed25519 Signatures + RFC 6962 Inclusion Proof)."
+          : "Offline cryptographic verification failed: payload, signature, witness quorum, or Merkle proof was altered.",
         checks: {
           canonical_hash_salt: true,
           issuer_signature: issuerSigOk,
           sth_signature: sthSigOk,
           merkle_inclusion: merkleOk,
+          ...(hasWitnesses ? { witness_quorum: witnessOk } : {}),
         },
       });
     } catch {
@@ -589,20 +638,74 @@ export default function HomePage() {
   async function handleLoadPublicLog() {
     setTab("log");
     try {
-      const [leavesRes, sthRes, sthsRes, fedRes, benchRes] = await Promise.all([
+      const [leavesRes, sthRes, sthsRes, fedRes, benchRes, witRes] = await Promise.all([
         fetch(`${API_BASE}/api/v1/log/leaves?limit=25`),
         fetch(`${API_BASE}/api/v1/log/checkpoint/latest`),
         fetch(`${API_BASE}/api/v1/log/checkpoints?limit=10`),
         fetch(`${API_BASE}/api/v1/federation/anchor`),
         fetch(`${API_BASE}/api/v1/benchmark/results`),
+        fetch(`${API_BASE}/api/v1/witnesses/status`),
       ]);
       if (leavesRes.ok) setPublicLeaves(await leavesRes.json());
       if (sthRes.ok) setLatestSth(await sthRes.json());
       if (sthsRes.ok) setCheckpointHistory(await sthsRes.json());
       if (fedRes.ok) setFederationAnchor(JSON.stringify(await fedRes.json(), null, 2));
       if (benchRes.ok) setBenchmarkRows(await benchRes.json());
+      if (witRes.ok) setWitnessStatus(await witRes.json());
     } catch {
       // ignore
+    }
+  }
+
+  async function handleRunWitnessCosign() {
+    setErrorBanner("");
+    const res = await fetch(`${API_BASE}/api/v1/witnesses/cosign`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Unauthorized" }));
+      setErrorBanner(`RBAC Blocked (${res.status}): ${err.detail} — Switch profile to Dept Admin or Independent Auditor!`);
+      return;
+    }
+    const d = await res.json();
+    setBatchSealResult(JSON.stringify(d, null, 2));
+    await handleLoadPublicLog();
+  }
+
+  async function handleBatchIssue50() {
+    setErrorBanner("");
+    setBatchRunning(true);
+    try {
+      const items = Array.from({ length: 50 }, (_, i) => ({
+        citizen_ref: `CIT-BATCH-${String(i + 1).padStart(3, "0")}`,
+        record_type: recordType,
+        payload: {
+          survey_no: `${surveyNo}-B${i + 1}`,
+          area_acres: Number((1.5 + i * 0.05).toFixed(2)),
+          owner: `${ownerName} #${i + 1}`,
+        },
+      }));
+      const res = await fetch(`${API_BASE}/api/v1/vault/batch-issue`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          department_code: deptCode,
+          maker_id: ROLE_PROFILES.MAKER.user,
+          checker_id: ROLE_PROFILES.CHECKER.user,
+          items,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Unauthorized" }));
+        setErrorBanner(`RBAC Blocked (${res.status}): ${err.detail} — Switch profile to Checker (Officer) or Dept Admin!`);
+        return;
+      }
+      const d = await res.json();
+      setBatchSealResult(JSON.stringify(d, null, 2));
+      await Promise.all([handleLoadPublicLog(), loadCitizenRecords()]);
+    } finally {
+      setBatchRunning(false);
     }
   }
 
@@ -1499,6 +1602,66 @@ export default function HomePage() {
                   <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
                     STH Tree Size: {latestSth.tree_size} · Root: {latestSth.root_hash_hex.slice(0, 12)}...
                   </span>
+                )}
+              </div>
+
+              {/* C2SP MULTI-WITNESS QUORUM & BATCH SEALING */}
+              <div className={`rounded-lg border p-3.5 space-y-3 ${isLight ? "border-indigo-200 bg-indigo-50/70 text-indigo-950" : "border-indigo-900 bg-indigo-950/30 text-indigo-100"}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold">{t.witnessQuorumTitle}</p>
+                  {witnessStatus && (
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        witnessStatus.quorum_met
+                          ? "bg-emerald-600 text-white"
+                          : "bg-rose-600 text-white"
+                      }`}
+                    >
+                      Quorum {witnessStatus.latest_cosignature_count}/{witnessStatus.total_witnesses} ({witnessStatus.quorum_met ? "VERIFIED" : "REJECTED"})
+                    </span>
+                  )}
+                </div>
+                {witnessStatus && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    {witnessStatus.witnesses.map((w) => (
+                      <div key={w.witness_id} className={`rounded border p-2.5 ${isLight ? "bg-white border-indigo-200" : "bg-slate-900 border-indigo-900"}`}>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-bold truncate">{w.witness_id}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              w.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                            }`}
+                          >
+                            {w.status}
+                          </span>
+                        </div>
+                        <p className={`text-[11px] truncate ${subTextCls}`}>{w.display_name}</p>
+                        <p className="font-mono text-[10px] mt-1">
+                          Last STH: #{w.last_tree_size} · Key {w.public_key_hex.slice(0, 10)}..
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={handleRunWitnessCosign}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                  >
+                    {t.btnWitnessCosign}
+                  </button>
+                  <button
+                    onClick={handleBatchIssue50}
+                    disabled={batchRunning}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {batchRunning ? "Sealing 50 records..." : t.btnBatchIssue50}
+                  </button>
+                </div>
+                {batchSealResult && (
+                  <pre className="rounded bg-black/10 p-2 font-mono text-[11px] overflow-x-auto max-h-48 overflow-y-auto">
+                    {batchSealResult}
+                  </pre>
                 )}
               </div>
 

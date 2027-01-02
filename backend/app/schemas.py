@@ -54,9 +54,23 @@ class VerifyBundleRequest(BaseModel):
     root_hash_hex: str
     audit_path_hex: List[str]
     checkpoint: Dict[str, Any]
+    witness_cosignatures: Optional[List[Dict[str, Any]]] = None
 
 
 class VerifyBundleResponse(BaseModel):
     verdict: str  # VALID, SUPERSEDED, REVOKED, TAMPERED, KEY_REVOKED
     checks: Dict[str, bool]
     message: str
+
+
+class BatchRecordItem(BaseModel):
+    citizen_ref: str = Field(..., examples=["CIT-2026-0001"])
+    record_type: str = Field(..., examples=["LAND_7_12"])
+    payload: Dict[str, Any]
+
+
+class BatchIssueRequest(BaseModel):
+    department_code: str = Field(..., examples=["MH-REV"])
+    maker_id: str = Field(..., examples=["maker@mh-rev.gov.in"])
+    checker_id: str = Field(..., examples=["checker@mh-rev.gov.in"])
+    items: List[BatchRecordItem]

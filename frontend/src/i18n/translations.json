@@ -41,6 +41,9 @@
     "consistencyTitle": "RFC 6962 Append-Only Consistency Proof (STH M → STH N)",
     "btnVerifyConsistency": "Verify Consistency Proof",
     "federationTitle": "Cross-State Federation Anchor (MH-STATE-LOG ↔ KA-STATE-LOG)",
+    "witnessQuorumTitle": "Independent Multi-Witness Quorum (C2SP tlog-witness · 2-of-3 Threshold)",
+    "btnWitnessCosign": "Verify & Cosign Latest STH",
+    "btnBatchIssue50": "Batch Seal 50 Records (1 Quorum STH)",
     "listenBtn": "Listen",
     "runLiveBenchBtn": "Run Live 100k Benchmark",
     "verdicts": {
@@ -93,6 +96,9 @@
     "consistencyTitle": "RFC 6962 कंसिस्टेंसी प्रूफ़ (STH M → STH N)",
     "btnVerifyConsistency": "कंसिस्टेंसी प्रूफ़ सत्यापित करें",
     "federationTitle": "क्रॉस-स्टेट फ़ेडरेशन एंकर (MH-STATE-LOG ↔ KA-STATE-LOG)",
+    "witnessQuorumTitle": "स्वतंत्र मल्टी-विटनेस कोरम (C2SP tlog-witness · 2-ऑफ-3 थ्रेशोल्ड)",
+    "btnWitnessCosign": "नवीनतम STH सत्यापित कर को-साइन करें",
+    "btnBatchIssue50": "50 रिकॉर्ड बैच सील करें (1 कोरम STH)",
     "listenBtn": "सुनें",
     "runLiveBenchBtn": "लाइव 100k बेंचमार्क चलाएँ",
     "verdicts": {
@@ -145,6 +151,9 @@
     "consistencyTitle": "RFC 6962 कन्सिस्टन्सी प्रूफ (STH M → STH N)",
     "btnVerifyConsistency": "कन्सिस्टन्सी प्रूफ तपासा",
     "federationTitle": "क्रॉस-स्टेट फेडरेशन अँकर (MH-STATE-LOG ↔ KA-STATE-LOG)",
+    "witnessQuorumTitle": "स्वतंत्र मल्टी-विटनेस कोरम (C2SP tlog-witness · 2-पैकी-3 मर्यादा)",
+    "btnWitnessCosign": "नवीनतम STH पडताळून को-साइन करा",
+    "btnBatchIssue50": "50 नोंदी बॅच सील करा (1 कोरम STH)",
     "listenBtn": "ऐका",
     "runLiveBenchBtn": "लाइव्ह 100k बेंचमार्क चालवा",
     "verdicts": {

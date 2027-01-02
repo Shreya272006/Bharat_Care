@@ -348,6 +348,9 @@ def decide_approval(
     log_audit(db, checker_id, "CHECKER", f"APPROVE_{req.action_type}", rec.record_uid, {"version": ver.version, "leaf_index": leaf_index, "tree_size": tree.size})
     db.commit()
 
+    from .witness import cosign_latest_checkpoint
+    cosign_latest_checkpoint(db)
+
     return {
         "approval_id": req.id,
         "record_uid": rec.record_uid,
@@ -375,6 +378,9 @@ def export_bundle(db: Session, record_uid: str, version: Optional[int] = None) -
     issuer_key = db.query(IssuerKey).filter_by(id=ver.issuer_key_id).first()
     op_key = db.query(LogOperatorKey).filter_by(id=sth.operator_key_id).first()
 
+    from .witness import get_cosignatures_for_checkpoint
+    cosignatures = get_cosignatures_for_checkpoint(db, sth.id)
+
     return {
         "record_uid": rec.record_uid,
         "version": ver.version,
@@ -399,6 +405,7 @@ def export_bundle(db: Session, record_uid: str, version: Optional[int] = None) -
             "operator_public_key_hex": op_key.public_key_hex if op_key else "",
             "operator_signature_hex": sth.operator_signature_hex,
         },
+        "witness_cosignatures": cosignatures,
     }
 
 
@@ -481,7 +488,22 @@ def verify_bundle(db: Session, bundle: Dict[str, Any]) -> Dict[str, Any]:
         "key_historical_valid": key_trusted,
     }
 
-    if not (sig_ok and sth_ok and inclusion_ok):
+    cosigs = bundle.get("witness_cosignatures")
+    witness_ok = True
+    if cosigs:
+        from .witness import verify_witness_cosignatures
+        witness_ok, _ = verify_witness_cosignatures(
+            db,
+            sth["log_id"],
+            bundle["tree_size"],
+            bundle["root_hash_hex"],
+            cosigs,
+        )
+        checks["witness_quorum"] = witness_ok
+    else:
+        checks["witness_quorum"] = False
+
+    if not (sig_ok and sth_ok and inclusion_ok and witness_ok):
         verdict = "TAMPERED"
         msg = "Cryptographic verification failed: record or proof was altered."
     elif post_revocation_forgery:

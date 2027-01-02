@@ -17,7 +17,8 @@
 - **Multilingual Citizen Experience (`EN / हिं / मरा`) + Voice Accessibility:** Instant static JSON i18n (`frontend/src/i18n/translations.json`) + optional local Kokoro TTS (`http://127.0.0.1:8001/tts`) with browser Web Speech fallback.
 - **QR Certificates, W3C VC & Linked Version Chain:** Printable certificate with scannable QR code, `.btlproof.json` & W3C Verifiable Credential export, and `v1 -> v2 -> revoked` history with field-by-field diff inspector.
 - **Independent Security Monitor & Insider Attack Lab:** Isolated SQLite checkpoint store detecting `SQL_TAMPER_DETECTED`, `BACKDATE_DETECTED`, `SPLIT_VIEW_FORK`, `ROLLBACK_OR_DELETION`, and `FORGED_POST_REVOKE` (`KEY_REVOKED`).
-- **Cross-State Federation Bonus:** `MH-STATE-LOG ↔ KA-STATE-LOG` Ed25519 checkpoint cross-anchoring.
+- **Cross-State Federation & Multi-Witness Quorum (`tlog-witness`):** `NIC-CENTRAL-WITNESS`, `CAG-AUDIT-WITNESS`, and `KA-STATE-WITNESS` verify RFC 6962 consistency proofs before Ed25519 cosigning checkpoints (`>= 2-of-3` threshold quorum, verified offline in browser) and refuse split-view forks.
+- **Scalable Batch Sealing (`POST /api/v1/vault/batch-issue`):** Atomically signs and commits up to 500 records under a single Merkle tree update, single STH, and single Witness Quorum cosignature batch.
 
 ---
 
@@ -28,7 +29,7 @@
 | **Database** | SQLite locally by default (`bharat_trust_log.db`) or PostgreSQL 16 via `docker compose up`; Monitor uses an isolated SQLite checkpoint DB | Full 18-table partitioned PostgreSQL (`vault` vs `public_log` schemas, see `docs/architecture/DATABASE_SCHEMA.md`) |
 | **Key Custody** | Dev Ed25519 keys generated on bootstrap/rotation and stored in DB (`dev custody`) | Hardware Security Module (HSM) / Cloud KMS signing keys; zero plaintext private keys in DB |
 | **Authentication / RBAC** | Signed HMAC-SHA256 `X-BTL-Token` per role (`401`/`403` enforced) + `maker_id != checker_id` | OAuth2 / OIDC / e-Pramaan SSO + hardware MFA per department officer |
-| **Witnessing** | Single Independent Monitor process + simulated Cross-State Federation anchor | Multi-organization witness network (NIC, CAG, State Information Commissions, civil society) |
+| **Witnessing** | Isolated Independent Monitor + 3-node persistent Ed25519 Witness Quorum (`NIC`, `CAG`, `KA-State`, 2-of-3 consistency-checked cosignatures) | Externally hosted multi-organization witness network (NIC, CAG, State Information Commissions, civil society) |
 | **Datasets** | 100% synthetic multi-department records (`docs/DATA_SOURCES.md`) | Real department integrations after DPDP Act privacy & legal audit |
 
 ---
@@ -70,7 +71,7 @@ Open `http://localhost:3000` (mobile-first responsive, Light/Dark theme, `EN / �
 docker compose up --build
 ```
 
-### 4. Run Automated Tests (13/13 Passing)
+### 4. Run Automated Tests (16/16 Passing)
 ```bash
 python -m pytest backend/tests/ -v
 ```
@@ -84,7 +85,7 @@ python scripts/run_demo.py
 
 ## Repository Layout
 - `backend/crypto/` — Pure Python JCS-subset canonicalization, SHA-256 (`0x00`/`0x01`), Ed25519 signing, and RFC 6962/9162 Merkle inclusion & consistency proofs.
-- `backend/app/` — FastAPI Maker-Checker issuance, `v1 -> v2 -> revoked` lifecycle, W3C VC export, Cross-State Federation, and Attack Simulator.
+- `backend/app/` — FastAPI Maker-Checker issuance, `v1 -> v2 -> revoked` lifecycle, `tlog-witness` quorum & batch sealing (`witness.py`), W3C VC export, Cross-State Federation, and Attack Simulator.
 - `backend/monitor/` — Independent Security Monitor with isolated SQLite checkpoint store.
 - `backend/tests/` — Isolated Pytest suite (`conftest.py`, RFC 6962 property/negative tests, lifecycle & key compromise tests, Zero-PII public API scan, and adversarial monitor tests).
 - `frontend/` — Next.js App Router UI (`src/i18n/translations.json`, `@noble/ed25519` offline verifier, `qrcode.react` certificates).
