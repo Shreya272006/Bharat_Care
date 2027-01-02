@@ -137,3 +137,31 @@ class AuditEvent(Base):
     target_uid = Column(String(64), nullable=False)
     details_json = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow)
+
+
+# --- Independent Multi-Witness Quorum (C2SP tlog-witness style) ---
+
+class WitnessNode(Base):
+    __tablename__ = "witness_nodes"
+    witness_id = Column(String(64), primary_key=True)
+    display_name = Column(String(128), nullable=False)
+    public_key_hex = Column(String(64), unique=True, nullable=False)
+    private_key_hex = Column(String(64), nullable=False)  # Dev/demo custody
+    last_tree_size = Column(Integer, default=0, nullable=False)
+    last_root_hash_hex = Column(String(64), default="", nullable=False)
+    status = Column(String(32), default="ACTIVE", nullable=False)  # ACTIVE, ALERT_SPLIT_VIEW
+    created_at = Column(DateTime(timezone=True), default=_utcnow)
+
+
+class WitnessCosignature(Base):
+    __tablename__ = "witness_cosignatures"
+    __table_args__ = (UniqueConstraint("checkpoint_id", "witness_id", name="uq_checkpoint_witness"),)
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    checkpoint_id = Column(String(36), ForeignKey("signed_checkpoints.id"), nullable=False, index=True)
+    witness_id = Column(String(64), ForeignKey("witness_nodes.witness_id"), nullable=False)
+    tree_size = Column(Integer, nullable=False)
+    root_hash_hex = Column(String(64), nullable=False)
+    cosigned_at_iso = Column(String(64), nullable=False)
+    signature_hex = Column(String(128), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_utcnow)
